@@ -8,6 +8,7 @@ dependencies = [
     "django-environ>=0.14.0",
     "djangorestframework>=3.18.3",
     "drf-spectacular>=0.30.0",
+    "psycopg[binary]>=3.3.10",
 ]
 
 [dependency-groups]
@@ -68,6 +69,9 @@ ignore = [
     "S101",  # assert — основной инструмент pytest
     "S105",  # пароли-заглушки в фабриках
     "S106",  # и в фикстурах
+]
+"**/admin.py" = [
+    "D101",  # классы Admin — настройка списков и форм
 ]
 
 [tool.ruff.lint.pydocstyle]

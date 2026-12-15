@@ -1,0 +1,176 @@
+import pytest
+from django.db import IntegrityError, transaction
+
+from apps.intake.models import CandidateStatus, Proposal, ProposalField, ProposalSource
+from tests.factories import (
+    AlbumFactory,
+    CandidateFactory,
+    CandidateTrackFactory,
+    ProposalFactory,
+    UserFactory,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+def assert_integrity_error(create):
+    with pytest.raises(IntegrityError), transaction.atomic():
+        create()
+
+
+class TestCandidate:
+    def test_in_progress_requires_owner(self):
+        assert_integrity_error(lambda: CandidateFactory.create(status=CandidateStatus.IN_PROGRESS))
+
+    def test_in_progress_with_owner(self):
+        candidate = CandidateFactory.create(
+            status=CandidateStatus.IN_PROGRESS, taken_by=UserFactory.create()
+        )
+
+        assert candidate.taken_by is not None
+
+    def test_two_open_candidates_for_same_folder_rejected(self):
+        CandidateFactory.create(path="Beatles/Help!")
+
+        assert_integrity_error(lambda: CandidateFactory.create(path="Beatles/Help!"))
+
+    @pytest.mark.parametrize("closed", [CandidateStatus.ACCEPTED, CandidateStatus.REJECTED])
+    def test_closed_candidate_does_not_block_folder(self, closed):
+        CandidateFactory.create(path="Beatles/Help!", status=closed)
+        CandidateFactory.create(path="Beatles/Help!")
+
+    def test_duplicate_is_album_or_candidate_not_both(self):
+        other = CandidateFactory.create()
+
+        assert_integrity_error(
+            lambda: CandidateFactory.create(
+                duplicate_album=AlbumFactory.create(), duplicate_candidate=other
+            )
+        )
+
+    def test_confidence_over_100_rejected(self):
+        assert_integrity_error(lambda: CandidateFactory.create(confidence=101))
+
+    def test_str(self):
+        assert str(CandidateFactory.build(path="Beatles/Help!")) == "Beatles/Help!"
+
+    def test_str_for_incoming_root(self):
+        assert str(CandidateFactory.build(path="")) == "Incoming (корень)"
+
+    def test_delete_removes_tracks_and_proposals(self):
+        track = CandidateTrackFactory.create()
+        ProposalFactory.create(candidate=track.candidate)
+
+        track.candidate.delete()
+
+        assert not Proposal.objects.exists()
+
+
+class TestCandidateTrack:
+    def test_image_tracks_share_one_file(self):
+        candidate = CandidateFactory.create()
+        CandidateTrackFactory.create(
+            candidate=candidate, path="Help!/Help!.flac", cue_start_ms=0, cue_end_ms=140_000
+        )
+        CandidateTrackFactory.create(
+            candidate=candidate, path="Help!/Help!.flac", cue_start_ms=140_000, cue_end_ms=290_000
+        )
+
+        assert candidate.tracks.count() == 2
+
+    def test_cue_end_before_start_rejected(self):
+        assert_integrity_error(
+            lambda: CandidateTrackFactory.create(cue_start_ms=60_000, cue_end_ms=30_000)
+        )
+
+    def test_quality_from_audio_properties(self):
+        track = CandidateTrackFactory.build(bit_depth=24, sample_rate=96_000)
+
+        assert track.quality == "24/96"
+
+    def test_str(self):
+        track = CandidateTrackFactory.build(disc_number=1, track_number=7, path="a/07.flac")
+
+        assert str(track) == "1-07. a/07.flac"
+
+    def test_str_without_number(self):
+        track = CandidateTrackFactory.build(track_number=None, path="a/x.flac")
+
+        assert str(track) == "1-??. a/x.flac"
+
+
+class TestProposal:
+    def test_track_field_requires_track(self):
+        assert_integrity_error(lambda: ProposalFactory.create(field=ProposalField.TRACK_TITLE))
+
+    def test_album_field_must_not_have_track(self):
+        track = CandidateTrackFactory.create()
+
+        assert_integrity_error(
+            lambda: ProposalFactory.create(
+                candidate=track.candidate, track=track, field=ProposalField.ARTIST
+            )
+        )
+
+    def test_several_variants_of_one_field(self):
+        candidate = CandidateFactory.create()
+        ProposalFactory.create(candidate=candidate, proposed_value="BEATLES", is_selected=False)
+        ProposalFactory.create(
+            candidate=candidate,
+            proposed_value="The Beatles",
+            source=ProposalSource.DICTIONARY,
+            is_selected=True,
+        )
+
+        assert candidate.proposals.count() == 2
+
+    def test_two_selected_variants_of_album_field_rejected(self):
+        candidate = CandidateFactory.create()
+        ProposalFactory.create(candidate=candidate, is_selected=True)
+
+        assert_integrity_error(
+            lambda: ProposalFactory.create(candidate=candidate, is_selected=True)
+        )
+
+    def test_two_selected_variants_of_track_field_rejected(self):
+        track = CandidateTrackFactory.create()
+        ProposalFactory.create(
+            candidate=track.candidate,
+            track=track,
+            field=ProposalField.TRACK_TITLE,
+            is_selected=True,
+        )
+
+        assert_integrity_error(
+            lambda: ProposalFactory.create(
+                candidate=track.candidate,
+                track=track,
+                field=ProposalField.TRACK_TITLE,
+                is_selected=True,
+            )
+        )
+
+    def test_selected_titles_of_different_tracks_allowed(self):
+        candidate = CandidateFactory.create()
+        for track in CandidateTrackFactory.create_batch(2, candidate=candidate):
+            ProposalFactory.create(
+                candidate=candidate,
+                track=track,
+                field=ProposalField.TRACK_TITLE,
+                is_selected=True,
+            )
+
+        assert candidate.proposals.filter(is_selected=True).count() == 2
+
+    def test_confidence_over_100_rejected(self):
+        assert_integrity_error(lambda: ProposalFactory.create(confidence=101))
+
+    def test_str(self):
+        proposal = ProposalFactory.build(
+            field=ProposalField.ARTIST,
+            proposed_value="The Beatles",
+            source=ProposalSource.MUSICBRAINZ,
+            confidence=95,
+        )
+
+        assert str(proposal) == "Исполнитель: The Beatles (MusicBrainz, 95%)"
