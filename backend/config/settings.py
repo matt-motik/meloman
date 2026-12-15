@@ -65,8 +65,7 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# Пока идёт разработка моделей, хватает SQLite. Поиск похожих имён (pg_trgm)
-# работает только в PostgreSQL, поэтому с блока разбора — DATABASE_URL на него.
+# По умолчанию SQLite. Для поиска похожих имён (pg_trgm) нужен PostgreSQL.
 DATABASES = {
     "default": env.db_url("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
 }
