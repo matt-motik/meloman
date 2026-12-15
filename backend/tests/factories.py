@@ -9,6 +9,7 @@ from apps.intake.models import (
     ProposalField,
     ProposalSource,
 )
+from apps.reports.models import Report
 from apps.users.models import User
 
 DEFAULT_PASSWORD = "test-password"
@@ -106,3 +107,12 @@ class ProposalFactory(DjangoModelFactory[Proposal]):
     proposed_value = "The Beatles"
     source = ProposalSource.TAG
     confidence = 80
+
+
+class ReportFactory(DjangoModelFactory[Report]):
+    class Meta:
+        model = Report
+
+    album = factory.SubFactory(AlbumFactory)
+    author = factory.SubFactory(UserFactory)
+    description = "Опечатка в названии"
