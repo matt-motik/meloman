@@ -1,0 +1,277 @@
+from django.conf import settings
+from django.core.validators import MaxValueValidator
+from django.db import models
+
+from apps.catalog.models import Album, AudioProperties
+from apps.core.models import TimeStampedModel
+
+
+class CandidateStatus(models.TextChoices):
+    """Этапы, через которые проходит кандидат."""
+
+    NEW = "new", "Новый"
+    ANALYZING = "analyzing", "Анализ"
+    READY = "ready", "Готов к проверке"
+    IN_PROGRESS = "in_progress", "В работе"
+    ACCEPTED = "accepted", "Принят"
+    REJECTED = "rejected", "Отклонён"
+    ERROR = "error", "Ошибка разбора"
+
+
+CLOSED_STATUSES = (CandidateStatus.ACCEPTED, CandidateStatus.REJECTED)
+
+
+class DuplicateDecision(models.TextChoices):
+    """Что делать, если такой альбом уже есть в коллекции или в очереди."""
+
+    NEW_EDITION = "new_edition", "Добавить отдельным изданием"
+    REPLACE = "replace", "Заменить существующий"
+    EXTEND = "extend", "Дополнить существующий"
+    REJECT = "reject", "Отклонить"
+
+
+class Candidate(TimeStampedModel):
+    """Папка в Incoming, которая ждёт решения: принять в коллекцию или отклонить."""
+
+    path = models.CharField(
+        "папка", max_length=1000, blank=True, help_text="Относительно Incoming; пусто — корень."
+    )
+    source = models.CharField(
+        "источник",
+        max_length=1000,
+        blank=True,
+        db_index=True,
+        help_text="Верхняя папка в Incoming: по ней группируются альбомы одной дискографии.",
+    )
+    status = models.CharField(
+        "статус",
+        max_length=20,
+        choices=CandidateStatus,
+        default=CandidateStatus.NEW,
+        db_index=True,
+    )
+    fingerprint = models.CharField(
+        "отпечаток содержимого",
+        max_length=64,
+        blank=True,
+        help_text="Хеш списка файлов, размеров и времени изменения.",
+    )
+    detected_artist = models.CharField("обнаруженный исполнитель", max_length=255, blank=True)
+    detected_album = models.CharField("обнаруженный альбом", max_length=500, blank=True)
+    confidence = models.PositiveSmallIntegerField(
+        "достоверность, %", null=True, blank=True, validators=[MaxValueValidator(100)]
+    )
+    parse_errors = models.JSONField("ошибки разбора", default=list, blank=True)
+    taken_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="в работе у",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="taken_candidates",
+    )
+    taken_at = models.DateTimeField("взят в работу", null=True, blank=True)
+    duplicate_album = models.ForeignKey(
+        Album,
+        verbose_name="дубликат в коллекции",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="duplicate_candidates",
+    )
+    duplicate_candidate = models.ForeignKey(
+        "self",
+        verbose_name="дубликат в очереди",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    duplicate_decision = models.CharField(
+        "решение по дубликату", max_length=20, choices=DuplicateDecision, blank=True
+    )
+    album = models.ForeignKey(
+        Album,
+        verbose_name="альбом в коллекции",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="source_candidates",
+    )
+    finished_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="кто завершил",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    finished_at = models.DateTimeField("завершён", null=True, blank=True)
+    resolution_comment = models.TextField("комментарий к итогу", blank=True)
+    trash_path = models.CharField(
+        "папка в корзине", max_length=1000, blank=True, help_text="Для отклонённого кандидата."
+    )
+
+    class Meta:
+        verbose_name = "кандидат"
+        verbose_name_plural = "кандидаты"
+        ordering = ["created_at"]
+        constraints = [
+            # Одну и ту же папку нельзя разбирать дважды, пока по ней нет решения.
+            models.UniqueConstraint(
+                "path",
+                condition=~models.Q(status__in=CLOSED_STATUSES),
+                name="intake_candidate_unique_open_path",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(status=CandidateStatus.IN_PROGRESS)
+                | models.Q(taken_by__isnull=False),
+                name="intake_candidate_in_progress_has_owner",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(duplicate_album__isnull=True)
+                | models.Q(duplicate_candidate__isnull=True),
+                name="intake_candidate_one_duplicate",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(confidence__isnull=True) | models.Q(confidence__lte=100),
+                name="intake_candidate_confidence_range",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.path or "Incoming (корень)"
+
+
+class CandidateTrack(AudioProperties):
+    """Трек кандидата. У образа с CUE несколько треков ссылаются на один файл."""
+
+    candidate = models.ForeignKey(
+        Candidate, verbose_name="кандидат", on_delete=models.CASCADE, related_name="tracks"
+    )
+    path = models.CharField("файл", max_length=1000, help_text="Относительно Incoming.")
+    disc_number = models.PositiveSmallIntegerField("диск", default=1)
+    track_number = models.PositiveSmallIntegerField("номер", null=True, blank=True)
+    raw_tags = models.JSONField("теги из файла", default=dict, blank=True)
+
+    class Meta:
+        verbose_name = "трек кандидата"
+        verbose_name_plural = "треки кандидата"
+        ordering = ["candidate", "disc_number", "track_number", "path"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(disc_number__gte=1), name="intake_track_disc_from_one"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(cue_start_ms__isnull=True)
+                | models.Q(cue_end_ms__isnull=True)
+                | models.Q(cue_end_ms__gt=models.F("cue_start_ms")),
+                name="intake_track_cue_order",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        number = f"{self.track_number:02}" if self.track_number else "??"
+        return f"{self.disc_number}-{number}. {self.path}"
+
+
+class ProposalField(models.TextChoices):
+    """Поля, по которым разбор предлагает значения."""
+
+    ARTIST = "artist", "Исполнитель"
+    ALBUM = "album", "Альбом"
+    YEAR = "year", "Год"
+    GENRE = "genre", "Жанр"
+    TRACK_TITLE = "track_title", "Название трека"
+    TRACK_ARTIST = "track_artist", "Исполнитель трека"
+    TRACK_GENRE = "track_genre", "Жанр трека"
+
+
+TRACK_FIELDS = (ProposalField.TRACK_TITLE, ProposalField.TRACK_ARTIST, ProposalField.TRACK_GENRE)
+
+
+class ProposalSource(models.TextChoices):
+    """Откуда взято предложенное значение."""
+
+    TAG = "tag", "Тег"
+    CUE = "cue", "CUE"
+    FILENAME = "filename", "Имя файла"
+    FOLDER = "folder", "Имя папки"
+    DICTIONARY = "dictionary", "Словарь"
+    MUSICBRAINZ = "musicbrainz", "MusicBrainz"
+    USER = "user", "Пользователь"
+
+
+class Proposal(models.Model):
+    """Вариант значения поля от одного источника.
+
+    На одно поле бывает несколько вариантов, выбран из них не больше одного.
+    Если не выбран ни один, поле остаётся таким, как в файле.
+    """
+
+    candidate = models.ForeignKey(
+        Candidate, verbose_name="кандидат", on_delete=models.CASCADE, related_name="proposals"
+    )
+    track = models.ForeignKey(
+        CandidateTrack,
+        verbose_name="трек",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="proposals",
+    )
+    field = models.CharField("поле", max_length=20, choices=ProposalField)
+    current_value = models.TextField("сейчас в файле", blank=True)
+    proposed_value = models.TextField("предложено")
+    source = models.CharField("источник", max_length=20, choices=ProposalSource)
+    confidence = models.PositiveSmallIntegerField(
+        "достоверность, %", validators=[MaxValueValidator(100)]
+    )
+    is_selected = models.BooleanField("выбрано", default=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="кто ввёл",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    created_at = models.DateTimeField("создано", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "предложение правки"
+        verbose_name_plural = "предложения правок"
+        ordering = ["field", "-confidence"]
+        indexes = [
+            models.Index(fields=["candidate", "field"], name="intake_proposal_cand_field"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(field__in=TRACK_FIELDS, track__isnull=False)
+                | (~models.Q(field__in=TRACK_FIELDS) & models.Q(track__isnull=True)),
+                name="intake_proposal_track_matches_field",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(confidence__lte=100), name="intake_proposal_confidence_range"
+            ),
+            # Два условных ограничения вместо одного: NULL в track не считается
+            # равным другому NULL, и общее ограничение пропустило бы дубли полей альбома.
+            models.UniqueConstraint(
+                "candidate",
+                "field",
+                condition=models.Q(is_selected=True, track__isnull=True),
+                name="intake_proposal_one_selected_album_field",
+            ),
+            models.UniqueConstraint(
+                "track",
+                "field",
+                condition=models.Q(is_selected=True, track__isnull=False),
+                name="intake_proposal_one_selected_track_field",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"{self.get_field_display()}: {self.proposed_value} "
+            f"({self.get_source_display()}, {self.confidence}%)"
+        )

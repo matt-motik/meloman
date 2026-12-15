@@ -2,6 +2,13 @@ import factory
 from factory.django import DjangoModelFactory, Password
 
 from apps.catalog.models import Album, Artist, ArtistAlias, AudioFormat, Track, TrackArtist
+from apps.intake.models import (
+    Candidate,
+    CandidateTrack,
+    Proposal,
+    ProposalField,
+    ProposalSource,
+)
 from apps.users.models import User
 
 DEFAULT_PASSWORD = "test-password"
@@ -66,3 +73,36 @@ class TrackArtistFactory(DjangoModelFactory[TrackArtist]):
     track = factory.SubFactory(TrackFactory)
     artist = factory.SubFactory(ArtistFactory)
     position = 0
+
+
+class CandidateFactory(DjangoModelFactory[Candidate]):
+    class Meta:
+        model = Candidate
+
+    path = factory.Sequence(lambda n: f"Incoming album {n}")
+    source = factory.LazyAttribute(lambda candidate: candidate.path.split("/")[0])
+
+
+class CandidateTrackFactory(DjangoModelFactory[CandidateTrack]):
+    class Meta:
+        model = CandidateTrack
+
+    candidate = factory.SubFactory(CandidateFactory)
+    path = factory.Sequence(lambda n: f"Incoming album/{n:02} - Track.flac")
+    track_number = factory.Sequence(lambda n: n + 1)
+    duration_ms = 180_000
+    format = AudioFormat.FLAC
+    sample_rate = 44_100
+    bit_depth = 16
+    file_size = 30_000_000
+
+
+class ProposalFactory(DjangoModelFactory[Proposal]):
+    class Meta:
+        model = Proposal
+
+    candidate = factory.SubFactory(CandidateFactory)
+    field = ProposalField.ARTIST
+    proposed_value = "The Beatles"
+    source = ProposalSource.TAG
+    confidence = 80
