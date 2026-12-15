@@ -1,7 +1,7 @@
 import pytest
-from apps.users.models import User
 from django.contrib.auth import get_user_model
 
+from apps.users.models import User
 from tests.factories import DEFAULT_PASSWORD, UserFactory
 
 

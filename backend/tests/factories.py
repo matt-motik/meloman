@@ -1,6 +1,7 @@
 import factory
-from apps.users.models import User
 from factory.django import DjangoModelFactory, Password
+
+from apps.users.models import User
 
 DEFAULT_PASSWORD = "test-password"
 

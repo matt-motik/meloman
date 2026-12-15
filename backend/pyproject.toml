@@ -74,6 +74,11 @@ ignore = [
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ruff.lint.isort]
+# pre-commit запускает ruff из корня репозитория, и сам он не догадывается,
+# что это пакеты проекта. Без явного списка импорты сортируются по-разному.
+known-first-party = ["apps", "config", "tests"]
+
 [tool.ruff.format]
 docstring-code-format = true
 
