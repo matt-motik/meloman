@@ -69,6 +69,9 @@ ignore = [
     "S105",  # пароли-заглушки в фабриках
     "S106",  # и в фикстурах
 ]
+"**/admin.py" = [
+    "D101",  # классы Admin — настройка списков и форм
+]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

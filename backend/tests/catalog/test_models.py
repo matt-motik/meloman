@@ -191,3 +191,11 @@ class TestTrackArtist:
         link = TrackArtistFactory.build(artist=ArtistFactory.build(name="Daft Punk"), position=0)
 
         assert str(link) == "0. Daft Punk"
+
+
+@pytest.mark.parametrize(
+    ("duration_ms", "expected"),
+    [(0, "0:00"), (205_400, "3:25"), (59_600, "1:00"), (3_727_000, "1:02:07")],
+)
+def test_duration_for_people(duration_ms, expected):
+    assert TrackFactory.build(duration_ms=duration_ms).duration == expected

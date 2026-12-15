@@ -43,13 +43,29 @@ class AudioProperties(models.Model):
     class Meta:
         abstract = True
 
+    # Оба свойства должны переживать незаполненную запись: Admin вызывает их
+    # и для пустой строки-шаблона «добавить ещё», где полей пока нет.
+
     @property
     def quality(self) -> str:
         """Качество в привычной записи: «16/44.1», «24/96», «DSD64»."""
+        if self.sample_rate is None:
+            return ""
         if self.format == AudioFormat.DSF:
             # DSD64 — 64 × 44 100 Гц, DSD128 — вдвое больше и так далее.
             return f"DSD{self.sample_rate // 44_100}"
         return f"{self.bit_depth}/{self.sample_rate / 1000:g}"
+
+    @property
+    def duration(self) -> str:
+        """Длительность для человека: «3:25», «1:02:07»."""
+        if self.duration_ms is None:
+            return ""
+        minutes, seconds = divmod(round(self.duration_ms / 1000), 60)
+        hours, minutes = divmod(minutes, 60)
+        if hours:
+            return f"{hours}:{minutes:02}:{seconds:02}"
+        return f"{minutes}:{seconds:02}"
 
 
 class Artist(TimeStampedModel):
