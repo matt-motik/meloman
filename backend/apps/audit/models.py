@@ -8,6 +8,7 @@ class JournalAction(models.TextChoices):
     """Что произошло."""
 
     LOGIN = "login", "Вход"
+    LOGIN_FAILED = "login_failed", "Неудачный вход"
     SCAN = "scan", "Сканирование"
     CANDIDATE_TAKE = "candidate_take", "Кандидат взят в работу"
     CANDIDATE_RELEASE = "candidate_release", "Кандидат возвращён в очередь"

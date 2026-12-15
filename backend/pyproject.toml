@@ -5,8 +5,11 @@ description = "Каталогизатор lossless-коллекции для д�
 requires-python = ">=3.14"
 dependencies = [
     "django>=6.1.4,<6.2",
+    "django-cors-headers>=4.9.0",
     "django-environ>=0.14.0",
+    "django-filter>=26.2",
     "djangorestframework>=3.18.3",
+    "djangorestframework-simplejwt>=5.5.1",
     "drf-spectacular>=0.30.0",
     "psycopg[binary]>=3.3.10",
 ]
@@ -23,6 +26,7 @@ dev = [
     "pytest-django>=4.14.0",
     "pytest-mock>=3.17.0",
     "ruff>=0.17.7",
+    "types-django-filter>=26.2.0.20261107",
 ]
 
 [tool.ruff]
@@ -72,6 +76,9 @@ ignore = [
 ]
 "**/admin.py" = [
     "D101",  # классы Admin — настройка списков и форм
+]
+"**/views.py" = [
+    "D101",  # описание вью — в extend_schema, его показывает Swagger
 ]
 
 [tool.ruff.lint.pydocstyle]

@@ -1,9 +1,7 @@
 import pytest
 from django.contrib.auth.models import Group, Permission
 
-from apps.users.models import User
 from apps.users.roles import ROLE_PERMISSIONS, Role
-from tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -19,13 +17,6 @@ CUSTOM_PERMISSIONS = {
     "reports.handle_report",
     "users.manage_users",
 }
-
-
-def user_with_roles(*roles: Role) -> User:
-    user = UserFactory.create()
-    user.groups.set(Group.objects.filter(name__in=roles))
-    # Права кэшируются в объекте пользователя, берём свежий.
-    return User.objects.get(pk=user.pk)
 
 
 def test_custom_permissions_exist():
@@ -52,8 +43,8 @@ def test_role_group_has_exactly_its_permissions(role):
     assert actual == ROLE_PERMISSIONS[role]
 
 
-def test_listener_can_read_and_report_but_not_change():
-    user = user_with_roles(Role.LISTENER)
+def test_listener_can_read_and_report_but_not_change(make_user):
+    user = make_user(Role.LISTENER)
 
     assert user.has_perm("catalog.view_album")
     assert user.has_perm("reports.add_report")
@@ -61,15 +52,15 @@ def test_listener_can_read_and_report_but_not_change():
     assert not user.has_perm("intake.take_candidate")
 
 
-def test_intake_cannot_trash():
-    user = user_with_roles(Role.INTAKE)
+def test_intake_cannot_trash(make_user):
+    user = make_user(Role.INTAKE)
 
     assert user.has_perm("intake.finish_candidate")
     assert not user.has_perm("catalog.trash_album")
 
 
-def test_roles_add_up():
-    user = user_with_roles(Role.INTAKE, Role.DELETION)
+def test_roles_add_up(make_user):
+    user = make_user(Role.INTAKE, Role.DELETION)
 
     assert user.has_perm("intake.take_candidate")
     assert user.has_perm("catalog.trash_album")
