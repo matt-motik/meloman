@@ -76,6 +76,9 @@ ignore = [
 "**/admin.py" = [
     "D101",  # классы Admin — настройка списков и форм
 ]
+"**/views.py" = [
+    "D101",  # описание вью — в extend_schema, его показывает Swagger
+]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
