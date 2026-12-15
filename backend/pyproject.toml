@@ -67,7 +67,8 @@ ignore = [
 "**/tests/**" = [
     "D",     # тестам хватает понятного имени функции
     "S101",  # assert — основной инструмент pytest
-    "S106",  # пароли-заглушки в фикстурах
+    "S105",  # пароли-заглушки в фабриках
+    "S106",  # и в фикстурах
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -92,8 +93,23 @@ module = ["tests.*", "apps.*.tests.*"]
 disallow_untyped_defs = false
 
 [[tool.mypy.overrides]]
-module = ["factory.*", "environ.*"]
+module = ["environ.*"]
 ignore_missing_imports = true
 
 [tool.django-stubs]
 django_settings_module = "config.settings"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["apps", "config"]
+branch = true
+omit = ["*/migrations/*", "config/asgi.py", "config/wsgi.py"]
+
+[tool.coverage.report]
+fail_under = 75
+show_missing = true
+skip_covered = true
