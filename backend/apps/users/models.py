@@ -12,3 +12,4 @@ class User(AbstractUser):
     class Meta(AbstractUser.Meta):
         verbose_name = "пользователь"
         verbose_name_plural = "пользователи"
+        permissions = [("manage_users", "Управлять пользователями")]

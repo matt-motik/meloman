@@ -4,11 +4,17 @@
 окружения. Список переменных с пояснениями — в `.env.template` в корне репозитория.
 """
 
+import tomllib
+from datetime import timedelta
 from pathlib import Path
 
 import environ
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Версия проекта хранится в одном месте — в pyproject.toml.
+with (BASE_DIR / "pyproject.toml").open("rb") as pyproject:
+    VERSION: str = tomllib.load(pyproject)["project"]["version"]
 
 env = environ.Env()
 # Локальный .env лежит в корне репозитория рядом с шаблоном. В Docker переменные
@@ -27,6 +33,9 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "rest_framework_simplejwt.token_blacklist",
+    "django_filters",
+    "corsheaders",
     "drf_spectacular",
     "apps.core",
     "apps.users",
@@ -39,6 +48,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -85,17 +95,46 @@ USE_I18N = True
 USE_TZ = True
 
 REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_PAGINATION_CLASS": "apps.core.pagination.PageNumberPagination",
+    "PAGE_SIZE": 50,
+    "DEFAULT_FILTER_BACKENDS": [
+        "django_filters.rest_framework.DjangoFilterBackend",
+        "rest_framework.filters.SearchFilter",
+        "rest_framework.filters.OrderingFilter",
+    ],
+    "DEFAULT_THROTTLE_RATES": {"login": "10/min"},
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=env.int("JWT_ACCESS_MINUTES", default=15)),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=env.int("JWT_REFRESH_DAYS", default=30)),
+    # Каждое обновление выдаёт новый refresh, старый сразу отзывается:
+    # украденный refresh работает не больше одного раза.
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": True,
+    "AUTH_HEADER_TYPES": ("Bearer",),
+}
+
+CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Meloman API",
     "DESCRIPTION": (
         "API каталогизатора lossless-коллекции: приёмка альбомов из Incoming, "
-        "медиатека, словарь исполнителей, пользователи и журнал действий."
+        "медиатека, словарь исполнителей, пользователи и журнал действий.\n\n"
+        "Все методы, кроме входа, требуют токен: получите его в "
+        "`POST /api/v1/auth/token/` и нажмите Authorize."
     ),
-    "VERSION": "0.1.0",
+    "VERSION": VERSION,
     "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+    "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
 }
 
 STATIC_URL = "static/"

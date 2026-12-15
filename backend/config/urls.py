@@ -12,7 +12,11 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
-api_v1_urlpatterns: list[URLPattern | URLResolver] = []
+api_v1_urlpatterns: list[URLPattern | URLResolver] = [
+    path("", include("apps.users.urls")),
+    path("", include("apps.audit.urls")),
+    path("", include("apps.core.urls")),
+]
 
 urlpatterns = [
     path("admin/", admin.site.urls),
