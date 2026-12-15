@@ -4,12 +4,17 @@
 окружения. Список переменных с пояснениями — в `.env.template` в корне репозитория.
 """
 
+import tomllib
 from datetime import timedelta
 from pathlib import Path
 
 import environ
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Версия проекта хранится в одном месте — в pyproject.toml.
+with (BASE_DIR / "pyproject.toml").open("rb") as pyproject:
+    VERSION: str = tomllib.load(pyproject)["project"]["version"]
 
 env = environ.Env()
 # Локальный .env лежит в корне репозитория рядом с шаблоном. В Docker переменные
@@ -126,7 +131,7 @@ SPECTACULAR_SETTINGS = {
         "Все методы, кроме входа, требуют токен: получите его в "
         "`POST /api/v1/auth/token/` и нажмите Authorize."
     ),
-    "VERSION": "0.1.0",
+    "VERSION": VERSION,
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
     "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
