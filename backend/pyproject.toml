@@ -1,0 +1,119 @@
+[project]
+name = "meloman"
+version = "0.1.0"
+description = "Каталогизатор lossless-коллекции для домашнего NAS с интеграцией в Lyrion Music Server"
+requires-python = ">=3.14"
+dependencies = [
+    "django>=6.1.4,<6.2",
+    "django-environ>=0.14.0",
+    "djangorestframework>=3.18.3",
+    "drf-spectacular>=0.30.0",
+]
+
+[dependency-groups]
+dev = [
+    "django-stubs[compatible-mypy]>=6.1.3",
+    "djangorestframework-stubs>=3.18.2",
+    "factory-boy>=3.3.3",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-django>=4.14.0",
+    "pytest-mock>=3.17.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = ["migrations"]
+# pre-commit передаёт файлы явно, а без этого флага ruff проверяет их,
+# даже если они попадают в исключения.
+force-exclude = true
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle: ошибки
+    "W",    # pycodestyle: предупреждения
+    "F",    # pyflakes
+    "I",    # порядок импортов
+    "N",    # имена по PEP 8
+    "UP",   # современный синтаксис
+    "B",    # частые ошибки
+    "C4",   # генераторы и comprehensions
+    "SIM",  # упрощения
+    "PTH",  # pathlib вместо os.path
+    "RUF",  # правила самого ruff
+    "DJ",   # Django
+    "S",    # безопасность
+    "D",    # докстринги
+]
+ignore = [
+    "D100",    # докстринг модуля
+    "D104",    # докстринг пакета (__init__.py)
+    "D105",    # докстринги магических методов (__str__ и т. п.)
+    "D106",    # докстринги вложенных классов (Meta)
+    "D107",    # параметры __init__ описываются в докстринге класса (Google)
+    "RUF012",  # списки в атрибутах классов Django и DRF (fields, ordering)
+    # путают кириллицу в русских текстах («с», «В», «об») с латиницей и цифрами
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = [
+    "D",     # докстринги в тестах
+    "S101",  # assert — основной инструмент pytest
+    "S105",  # пароли-заглушки в фабриках
+    "S106",  # и в фикстурах
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.isort]
+# pre-commit запускает ruff из корня репозитория, и сам он не догадывается,
+# что это пакеты проекта. Без явного списка импорты сортируются по-разному.
+known-first-party = ["apps", "config", "tests"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.14"
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
+disallow_untyped_defs = true
+check_untyped_defs = true
+strict_equality = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_return_any = true
+exclude = ["/migrations/"]
+
+[[tool.mypy.overrides]]
+module = ["tests.*", "apps.*.tests.*"]
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = ["environ.*"]
+ignore_missing_imports = true
+
+[tool.django-stubs]
+django_settings_module = "config.settings"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["apps", "config"]
+branch = true
+omit = ["*/migrations/*", "config/asgi.py", "config/wsgi.py"]
+
+[tool.coverage.report]
+fail_under = 75
+show_missing = true
+skip_covered = true
