@@ -19,6 +19,10 @@ class Role(StrEnum):
     OWNER = "Владелец"
 
 
+# Права из этих приложений владелец может выдать пользователю дополнительно.
+# Служебные модели Django (сессии, типы контента, сами права) сюда не входят.
+GRANTABLE_APPS = ("catalog", "intake", "reports", "audit", "core", "users")
+
 LISTENER_PERMISSIONS = frozenset(
     {
         "catalog.view_artist",
