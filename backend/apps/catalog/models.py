@@ -75,6 +75,7 @@ class Artist(TimeStampedModel):
     class Meta:
         verbose_name = "исполнитель"
         verbose_name_plural = "исполнители"
+        permissions = [("merge_artist", "Объединять исполнителей")]
         ordering = ["name"]
         constraints = [
             models.UniqueConstraint(
@@ -156,6 +157,11 @@ class Album(TimeStampedModel):
     class Meta:
         verbose_name = "альбом"
         verbose_name_plural = "альбомы"
+        permissions = [
+            ("trash_album", "Переносить в корзину"),
+            ("restore_album", "Восстанавливать из корзины"),
+            ("purge_trash", "Окончательно очищать корзину"),
+        ]
         ordering = ["year", "title"]
         indexes = [models.Index(fields=["artist", "year"], name="catalog_album_artist_year")]
         constraints = [

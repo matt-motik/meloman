@@ -115,6 +115,12 @@ class Candidate(TimeStampedModel):
     class Meta:
         verbose_name = "кандидат"
         verbose_name_plural = "кандидаты"
+        permissions = [
+            ("scan_incoming", "Запускать сканирование Incoming"),
+            ("take_candidate", "Брать кандидата в работу и править"),
+            ("finish_candidate", "Принимать и отклонять кандидатов"),
+            ("release_any_candidate", "Возвращать в очередь чужих кандидатов"),
+        ]
         ordering = ["created_at"]
         constraints = [
             # Одну и ту же папку нельзя разбирать дважды, пока по ней нет решения.

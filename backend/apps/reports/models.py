@@ -72,6 +72,7 @@ class Report(TimeStampedModel):
     class Meta:
         verbose_name = "сообщение об ошибке"
         verbose_name_plural = "сообщения об ошибках"
+        permissions = [("handle_report", "Разбирать сообщения об ошибках")]
         ordering = ["-created_at"]
         constraints = [
             models.CheckConstraint(
