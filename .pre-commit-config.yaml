@@ -11,18 +11,20 @@ repos:
         args: [--maxkb=500]
       - id: check-merge-conflict
 
-  # ruff и mypy берутся из окружения backend, чтобы версии и плагины совпадали с проектом
+  # ruff и mypy берутся из окружения backend, чтобы версии и плагины совпадали с проектом.
+  # Конфиг ruff указан явно: хуки запускаются из корня, и без --config ruff
+  # не применяет исключения из backend/pyproject.toml (миграции).
   - repo: local
     hooks:
       - id: ruff-check
         name: ruff check
-        entry: uv run --project backend ruff check --fix
+        entry: uv run --project backend ruff check --config backend/pyproject.toml --fix
         language: system
         types: [python]
         files: ^backend/
       - id: ruff-format
         name: ruff format
-        entry: uv run --project backend ruff format
+        entry: uv run --project backend ruff format --config backend/pyproject.toml
         language: system
         types: [python]
         files: ^backend/
