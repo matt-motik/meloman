@@ -14,6 +14,7 @@ from drf_spectacular.views import (
 
 api_v1_urlpatterns: list[URLPattern | URLResolver] = [
     path("", include("apps.users.urls")),
+    path("", include("apps.audit.urls")),
 ]
 
 urlpatterns = [
