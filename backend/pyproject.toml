@@ -23,3 +23,75 @@ dev = [
     "pytest-mock>=3.17.0",
     "ruff>=0.17.7",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = ["**/migrations/**"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle: ошибки
+    "W",    # pycodestyle: предупреждения
+    "F",    # pyflakes
+    "I",    # порядок импортов
+    "N",    # имена по PEP 8
+    "UP",   # современный синтаксис
+    "B",    # частые ошибки
+    "C4",   # генераторы и comprehensions
+    "SIM",  # упрощения
+    "PTH",  # pathlib вместо os.path
+    "RUF",  # правила самого ruff
+    "DJ",   # Django
+    "S",    # безопасность
+    "D",    # докстринги
+]
+ignore = [
+    "D100",    # докстринг модуля — только там, где он что-то объясняет
+    "D104",    # докстринг пакета (__init__.py)
+    "D105",    # докстринги магических методов (__str__ и т. п.)
+    "D106",    # докстринги вложенных классов (Meta)
+    "D107",    # параметры __init__ описываются в докстринге класса (Google)
+    "RUF012",  # списки в атрибутах классов Django и DRF (fields, ordering)
+]
+# Тексты на русском: кириллица, похожая на латиницу, — не ошибка.
+# Без этого ruff ругается на однобуквенные слова вроде «с» и «В».
+allowed-confusables = [
+    "а", "в", "е", "к", "м", "н", "о", "р", "с", "т", "у", "х",
+    "А", "В", "Е", "К", "М", "Н", "О", "Р", "С", "Т", "У", "Х",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = [
+    "D",     # тестам хватает понятного имени функции
+    "S101",  # assert — основной инструмент pytest
+    "S106",  # пароли-заглушки в фикстурах
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.14"
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
+disallow_untyped_defs = true
+check_untyped_defs = true
+strict_equality = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_return_any = true
+exclude = ["/migrations/"]
+
+[[tool.mypy.overrides]]
+module = ["tests.*", "apps.*.tests.*"]
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = ["factory.*", "environ.*"]
+ignore_missing_imports = true
+
+[tool.django-stubs]
+django_settings_module = "config.settings"
