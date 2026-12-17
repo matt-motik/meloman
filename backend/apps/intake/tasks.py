@@ -10,6 +10,8 @@ from django.core.cache import cache
 from django.utils import timezone
 
 from apps.core.models import ServiceSettings
+from apps.intake.scanner import scan
+from apps.users.models import User
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +51,9 @@ def scan_incoming(user_id: int | None = None) -> None:
             logger.info("Сканирование уже идёт, повторный запуск пропущен")
             return
         cache.set(LAST_SCAN_KEY, timezone.now(), timeout=None)
-        logger.info("Сканирование Incoming, запустил пользователь %s", user_id)
+        user = User.objects.filter(pk=user_id).first() if user_id else None
+        summary = scan(user)
+        logger.info(summary.message() if summary else "Сканирование не выполнено")
 
 
 @shared_task
