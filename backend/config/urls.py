@@ -16,6 +16,7 @@ api_v1_urlpatterns: list[URLPattern | URLResolver] = [
     path("", include("apps.users.urls")),
     path("", include("apps.audit.urls")),
     path("", include("apps.core.urls")),
+    path("", include("apps.intake.urls")),
 ]
 
 urlpatterns = [

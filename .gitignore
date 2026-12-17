@@ -20,6 +20,7 @@ coverage.xml
 *.sqlite3-journal
 /backend/media/
 /backend/staticfiles/
+celerybeat-schedule*
 
 # Окружение
 .env
