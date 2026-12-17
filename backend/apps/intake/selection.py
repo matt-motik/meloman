@@ -25,6 +25,7 @@ from apps.intake.models import (
     Proposal,
     ProposalField,
     ProposalSource,
+    as_is_key,
 )
 from apps.users.models import User
 
@@ -117,6 +118,7 @@ def save_selection(candidate: Candidate, user: User, selection: Selection) -> li
             for choice in selection.fields
             if (change := _apply_field(locked, user, choice)) is not None
         ]
+        _remember_as_is(locked, selection.fields)
         if selection.artist is not None and (change := _apply_artist(locked, selection.artist)):
             changes.append(change)
         if selection.duplicate is not None and (
@@ -183,6 +185,32 @@ def _apply_field(candidate: Candidate, user: User, choice: FieldChoice) -> Chang
             "source": target.source if target else None,
         },
     )
+
+
+def _remember_as_is(candidate: Candidate, choices: list[FieldChoice]) -> None:
+    """Запоминает поля «как в файле», чтобы повторный разбор их не отметил.
+
+    Сам выбор «как в файле» уже попал в журнал как изменение поля; здесь только
+    память для разбора, отдельной записи нет.
+    """
+    keys = list(candidate.kept_as_is)
+    for choice in choices:
+        track = choice.track
+        if track is None:
+            key = as_is_key(choice.field)
+        elif track.track_number is not None:
+            key = as_is_key(choice.field, track.disc_number, track.track_number)
+        else:
+            # Трек без номера после разбора не узнать — помнить нечего.
+            continue
+        as_is = choice.proposal is None and choice.value is None
+        if as_is and key not in keys:
+            keys.append(key)
+        elif not as_is and key in keys:
+            keys.remove(key)
+    if keys != candidate.kept_as_is:
+        candidate.kept_as_is = keys
+        candidate.save(update_fields=["kept_as_is", "updated_at"])
 
 
 def _apply_artist(candidate: Candidate, choice: ArtistChoice) -> Change | None:

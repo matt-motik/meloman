@@ -16,7 +16,13 @@ from apps.intake.models import (
     ProposalSource,
 )
 from apps.users.roles import Role
-from tests.factories import AlbumFactory, ArtistFactory, CandidateFactory, ProposalFactory
+from tests.factories import (
+    AlbumFactory,
+    ArtistFactory,
+    CandidateFactory,
+    CandidateTrackFactory,
+    ProposalFactory,
+)
 from tests.intake.test_analysis import flac
 
 pytestmark = pytest.mark.django_db
@@ -391,3 +397,137 @@ class TestReject:
 
         with pytest.raises(workflow.WrongStatusError, match="обновите карточку"):
             workflow.reject(candidate, anna)
+
+
+@pytest.fixture
+def in_work(incoming, anna):
+    """Разобранный альбом из одного трека, взятый в работу."""
+    candidate = analyzed(incoming, TRACKNUMBER="1")
+    Candidate.objects.filter(pk=candidate.pk).update(
+        status=CandidateStatus.IN_PROGRESS, taken_by=anna, taken_at=timezone.now()
+    )
+    candidate.refresh_from_db()
+    return candidate
+
+
+@pytest.fixture
+def put(anna, client_for):
+    def send(candidate, *fields):
+        response = client_for(anna).put(
+            url(candidate, "selection"), {"fields": list(fields)}, format="json"
+        )
+        assert response.status_code == status.HTTP_200_OK, response.json()
+        candidate.refresh_from_db()
+        return candidate
+
+    return send
+
+
+@pytest.fixture
+def again(anna, client_for, django_capture_on_commit_callbacks):
+    """Повторный разбор; задача выполняется сразу после записи перехода."""
+
+    def send(candidate):
+        with django_capture_on_commit_callbacks(execute=True):
+            response = client_for(anna).post(url(candidate, "reparse"))
+        assert response.status_code == status.HTTP_200_OK
+        candidate.refresh_from_db()
+        return candidate
+
+    return send
+
+
+def chosen(candidate, field, track=None):
+    return candidate.proposals.filter(field=field, track=track, is_selected=True).first()
+
+
+class TestAsIs:
+    def test_album_and_track_fields_survive_reparse(self, in_work, put, again, incoming):
+        track = in_work.tracks.get()
+        put(
+            in_work,
+            {"field": "album", "as_is": True},
+            {"field": "track_title", "track": track.pk, "as_is": True},
+        )
+        assert in_work.kept_as_is == ["album", "track_title@1-01"]
+        # Теги поменялись: у разбора появятся варианты, которых раньше не было.
+        flac(
+            incoming,
+            "Beatles - Help!/01.flac",
+            ARTIST="Beatles",
+            ALBUM="Help! (Remaster)",
+            TITLE="Help!",
+            TRACKNUMBER="1",
+        )
+
+        candidate = again(in_work)
+
+        assert candidate.status == CandidateStatus.IN_PROGRESS
+        assert chosen(candidate, ProposalField.ALBUM) is None
+        assert candidate.proposals.filter(
+            field=ProposalField.ALBUM, proposed_value="Help! (Remaster)"
+        )
+        assert chosen(candidate, ProposalField.TRACK_TITLE, candidate.tracks.get()) is None
+        assert candidate.kept_as_is == ["album", "track_title@1-01"]
+        # Остальные поля отмечаются, как обычно.
+        assert chosen(candidate, ProposalField.ARTIST) is not None
+
+    def test_choosing_variant_clears_as_is(self, in_work, put, again):
+        put(in_work, {"field": "album", "as_is": True}, {"field": "artist", "as_is": True})
+        variant = in_work.proposals.filter(field=ProposalField.ALBUM).first()
+
+        put(
+            in_work,
+            {"field": "album", "proposal": variant.pk},
+            {"field": "artist", "value": "Битлз"},
+        )
+
+        assert in_work.kept_as_is == []
+        candidate = again(in_work)
+        assert chosen(candidate, ProposalField.ALBUM) is not None
+        assert chosen(candidate, ProposalField.ARTIST).proposed_value == "Битлз"
+
+    def test_gone_track_is_forgotten(self, in_work, put, again, incoming):
+        put(in_work, {"field": "track_title", "track": in_work.tracks.get().pk, "as_is": True})
+        # Номер в тегах поправили: теперь это второй трек, первого больше нет.
+        flac(incoming, "Beatles - Help!/01.flac", ALBUM="Help!", TITLE="Help!", TRACKNUMBER="2")
+
+        candidate = again(in_work)
+
+        assert candidate.kept_as_is == []
+        assert chosen(candidate, ProposalField.TRACK_TITLE, candidate.tracks.get()) is not None
+
+    def test_plain_reparse_clears_list(self, in_work, put, again, anna, client_for):
+        put(in_work, {"field": "album", "as_is": True})
+        client_for(anna).post(url(in_work, "return"))
+
+        candidate = again(in_work)
+
+        assert candidate.status == CandidateStatus.READY
+        assert candidate.kept_as_is == []
+        assert chosen(candidate, ProposalField.ALBUM) is not None
+
+    def test_return_keeps_list(self, in_work, put, anna, client_for):
+        put(in_work, {"field": "album", "as_is": True})
+
+        client_for(anna).post(url(in_work, "return"))
+
+        in_work.refresh_from_db()
+        assert in_work.kept_as_is == ["album"]
+
+    def test_same_set_twice_writes_journal_once(self, in_work, put):
+        put(in_work, {"field": "album", "as_is": True})
+        edits = JournalEntry.objects.filter(action=JournalAction.CANDIDATE_EDIT).count()
+
+        put(in_work, {"field": "album", "as_is": True})
+
+        assert JournalEntry.objects.filter(action=JournalAction.CANDIDATE_EDIT).count() == edits
+        assert in_work.kept_as_is == ["album"]
+
+    def test_track_without_number_not_remembered(self, anna, put):
+        candidate = CandidateFactory.create(status=CandidateStatus.IN_PROGRESS, taken_by=anna)
+        track = CandidateTrackFactory.create(candidate=candidate, track_number=None)
+
+        put(candidate, {"field": "track_title", "track": track.pk, "as_is": True})
+
+        assert candidate.kept_as_is == []

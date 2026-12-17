@@ -24,6 +24,26 @@ CLOSED_STATUSES = (CandidateStatus.ACCEPTED, CandidateStatus.REJECTED)
 OWNED_STATUSES = (CandidateStatus.IN_PROGRESS, CandidateStatus.ADDING)
 
 
+def as_is_key(field: str, disc: int | None = None, number: int | None = None) -> str:
+    """Ключ поля «как в файле»: поле альбома — «album», трека — «track_title@1-03».
+
+    Трек узнаётся по диску и номеру, а не по ID: при повторном разборе треки
+    создаются заново и ID у них другие.
+    """
+    if number is None:
+        return field
+    return f"{field}@{disc or 1}-{number:02}"
+
+
+def parse_as_is_key(key: str) -> tuple[str, tuple[int, int] | None]:
+    """Обратно к полю и позиции трека (диск, номер); у поля альбома позиции нет."""
+    field, _, position = key.partition("@")
+    if not position:
+        return field, None
+    disc, _, number = position.partition("-")
+    return field, (int(disc), int(number))
+
+
 class DuplicateDecision(models.TextChoices):
     """Что делать, если такой альбом уже есть в коллекции или в очереди."""
 
@@ -84,6 +104,15 @@ class Candidate(TimeStampedModel):
         "издание выбрал человек",
         default=False,
         help_text="Повторный разбор кандидата в работе оставляет это издание, а не отмечает своё.",
+    )
+    kept_as_is = models.JSONField(
+        "поля «как в файле»",
+        default=list,
+        blank=True,
+        help_text=(
+            "Поля, которые человек оставил как в файле: «album», а у трека — "
+            "«track_title@1-03» (диск и номер). Повторный разбор их не отмечает."
+        ),
     )
     analysis_attempts = models.PositiveSmallIntegerField(
         "неудачных разборов",

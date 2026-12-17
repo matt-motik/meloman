@@ -59,6 +59,7 @@ from apps.intake.models import (
     Proposal,
     ProposalField,
     ProposalSource,
+    parse_as_is_key,
 )
 from apps.intake.releases import EDITION_FIELDS, look_up, look_up_chosen, release_values
 from apps.integrations.musicbrainz import MusicBrainzError
@@ -791,7 +792,10 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
     tracks = CandidateTrack.objects.bulk_create(
         [_candidate_track(candidate, t) for t in analysis.tracks]
     )
-    selected = _keep_chosen(_select(analysis.variants), analysis.variants, chosen)
+    best_variants = _keep_chosen(_select(analysis.variants), analysis.variants, chosen)
+    as_is, candidate.kept_as_is = _kept_as_is(candidate, analysis)
+    # «Как в файле» — значит, не отмечено ничего, даже вариант, которого раньше не было.
+    selected = [v for v in best_variants if (v.field, v.track) not in as_is]
     selected_ids = {id(v) for v in selected}
     proposals = [
         Proposal(
@@ -808,7 +812,8 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
     ]
     Proposal.objects.bulk_create(proposals)
 
-    best = {(v.field, v.track): v for v in selected}
+    # Достоверность и «обнаружено» — по тому, что нашёл разбор, а не по выбору человека.
+    best = {(v.field, v.track): v for v in best_variants}
     # Итоговая достоверность — по самому слабому месту, а не в среднем.
     required: list[tuple[str, int | None]] = [
         (ProposalField.ARTIST, None),
@@ -835,6 +840,36 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
     candidate.parse_errors = analysis.issues
     candidate.status = _finished_status(candidate, has_error=has_errors(analysis.issues))
     candidate.save()
+
+
+def _kept_as_is(
+    candidate: Candidate, analysis: _Analysis
+) -> tuple[set[tuple[str, int | None]], list[str]]:
+    """Поля «как в файле», которые оставил человек, взявший кандидата.
+
+    Поле трека узнаётся по диску и номеру. Трека с такой позицией больше нет —
+    решение о нём забывается. У кандидата без владельца список очищается:
+    разбор начинает с чистого листа.
+
+    Returns:
+        Поля (поле, индекс трека или None), которые отмечать нельзя, и новый
+        список ключей для кандидата.
+    """
+    if candidate.taken_by_id is None:
+        return set(), []
+    positions = {(t.disc, t.number): index for index, t in enumerate(analysis.tracks) if t.number}
+    slots: set[tuple[str, int | None]] = set()
+    kept: list[str] = []
+    for key in candidate.kept_as_is:
+        field_name, position = parse_as_is_key(key)
+        if position is None:
+            slots.add((field_name, None))
+        elif position in positions:
+            slots.add((field_name, positions[position]))
+        else:
+            continue
+        kept.append(key)
+    return slots, kept
 
 
 def _keep_chosen(
