@@ -113,6 +113,31 @@ def return_to_queue(candidate: Candidate, user: User, comment: str = "") -> Cand
     return candidate
 
 
+def ensure_editable(candidate: Candidate, user: User) -> None:
+    """Проверяет, что человек может править кандидата: он в работе и именно у него.
+
+    Args:
+        candidate: Кандидат.
+        user: Кто правит.
+
+    Raises:
+        NotAllowedError: Нет права работать с кандидатами или кандидат у другого человека.
+        WrongStatusError: Кандидат не в работе.
+    """
+    if not user.has_perm("intake.take_candidate"):
+        raise NotAllowedError("Нет права работать с кандидатами.")
+    if candidate.status != CandidateStatus.IN_PROGRESS:
+        raise WrongStatusError(
+            "Править можно только кандидата в работе, "
+            f"а этот — «{candidate.get_status_display()}». Сначала возьмите его в работу."
+        )
+    if candidate.taken_by_id != user.pk:
+        raise NotAllowedError(
+            f"Кандидат в работе у {_name(candidate.taken_by)} — править его может только тот, "
+            "кто взял."
+        )
+
+
 def _cannot_take(candidate: Candidate) -> str:
     if candidate.status == CandidateStatus.IN_PROGRESS:
         return f"Кандидат уже в работе у {_name(candidate.taken_by)}."

@@ -24,11 +24,13 @@ from apps.intake.filters import CandidateFilter
 from apps.intake.incoming import AUDIO_EXTENSIONS
 from apps.intake.issues import ISSUE_DESCRIPTIONS
 from apps.intake.models import Candidate, CandidateTrack
+from apps.intake.selection import save_selection
 from apps.intake.serializers import (
     CandidateDetailSerializer,
     CandidateSerializer,
     ReturnSerializer,
     ScanStateSerializer,
+    SelectionSerializer,
 )
 from apps.intake.tasks import is_scan_running, last_scan_result, last_scan_started, scan_incoming
 from apps.users.models import User
@@ -157,6 +159,7 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
     action_permissions = {
         "take": ("intake.take_candidate",),
         "return_": ("intake.view_candidate",),
+        "selection": ("intake.take_candidate",),
     }
     filterset_class = CandidateFilter
     search_fields = ("detected_artist", "detected_album", "path")
@@ -164,7 +167,7 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
     ordering = ("created_at",)
 
     # Действия, которые отвечают полной карточкой кандидата.
-    CARD_ACTIONS = frozenset({"retrieve", "take", "return_"})
+    CARD_ACTIONS = frozenset({"retrieve", "take", "return_", "selection"})
 
     @override
     def get_queryset(self) -> QuerySet[Candidate]:
@@ -236,6 +239,68 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         return self._transition(
             lambda user: workflow.return_to_queue(candidate, user, comment), candidate
         )
+
+    @extend_schema(
+        summary="Сохранить выбор",
+        description=(
+            "Набор выбора принимающего целиком: по каждому полю альбома и трека — вариант "
+            "(`proposal`), своё значение (`value`) или «как в файле» (`as_is: true`); "
+            "исполнитель — существующий эталон (`id`) или новый (`name`, `disambiguation`); "
+            "решение по похожему альбому коллекции. Чего в наборе нет, то не меняется.\n\n"
+            "Сохранять можно сколько угодно раз: тот же набор ничего не меняет и не пишет "
+            "в журнал, каждое изменённое поле — отдельная запись «Кандидат изменён» с тем, "
+            "что было и что стало.\n\n"
+            "Править может только тот, кто взял кандидата в работу. «Заменить» альбом "
+            "в коллекции — только с правом «Удаление»: старый уходит в корзину."
+        ),
+        request=SelectionSerializer,
+        examples=[
+            OpenApiExample(
+                "Названия из MusicBrainz, своё издание, новый исполнитель",
+                request_only=True,
+                value={
+                    "fields": [
+                        {"field": "album", "proposal": 101},
+                        {"field": "edition", "value": "Japan, TOCP-65272"},
+                        {"field": "genre", "as_is": True},
+                        {"field": "track_title", "track": 55, "proposal": 230},
+                    ],
+                    "artist": {"name": "Beck", "disambiguation": "американский музыкант"},
+                    "duplicate": {"decision": "new_edition", "album": 42},
+                },
+            )
+        ],
+        responses={
+            200: CandidateDetailSerializer,
+            400: OpenApiResponse(
+                description=(
+                    "Ошибки в наборе — по путям, например "
+                    '`{"fields": {"1": {"proposal": ["У этого поля нет такого варианта."]}}}`.'
+                )
+            ),
+            401: NO_TOKEN,
+            403: _forbidden("Кандидат в работе у anna — править его может только тот, кто взял."),
+            404: NOT_FOUND,
+            409: _conflict(
+                "Править можно только кандидата в работе, а этот — «Готов к проверке». "
+                "Сначала возьмите его в работу."
+            ),
+        },
+    )
+    @action(detail=True, methods=["put"])
+    def selection(self, request: Request, pk: str) -> Response:
+        """Сохраняет набор выбора."""
+        candidate = self.get_object()
+
+        def save(user: User) -> Candidate:
+            # Сначала «можно ли править», потом набор: чужому кандидату ошибки полей ни к чему.
+            workflow.ensure_editable(candidate, user)
+            body = SelectionSerializer(data=request.data, context={"candidate": candidate})
+            body.is_valid(raise_exception=True)
+            save_selection(candidate, user, body.selection())
+            return candidate
+
+        return self._transition(save, candidate)
 
     def _transition(
         self, transition: Callable[[User], Candidate], candidate: Candidate

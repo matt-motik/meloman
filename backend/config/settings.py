@@ -164,6 +164,8 @@ SPECTACULAR_SETTINGS = {
         "`POST /api/v1/auth/token/` и нажмите Authorize."
     ),
     "VERSION": VERSION,
+    # Одно перечисление в карточке кандидата и в наборе выбора — одна схема.
+    "ENUM_NAME_OVERRIDES": {"DuplicateDecisionEnum": "apps.intake.models.DuplicateDecision"},
     # Порядок разделов в Swagger — как идёт работа с сервисом.
     "TAGS": [
         {"name": "Авторизация"},
@@ -185,6 +187,7 @@ SPECTACULAR_SETTINGS = {
                 "Пока кандидат в работе, правит его только тот, кто взял."
             ),
         },
+        {"name": "Медиатека"},
         {"name": "Журнал"},
         {"name": "Пользователи"},
         {"name": "Настройки"},

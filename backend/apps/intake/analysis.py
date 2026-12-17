@@ -45,7 +45,8 @@ from apps.audio.names import (
 from apps.audio.tags import AudioFile, AudioReadError, read_audio, split_number
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
-from apps.catalog.models import DSD_FORMATS, Album, AudioFormat, Track, quality_label
+from apps.catalog.genres import known_genres
+from apps.catalog.models import DSD_FORMATS, AudioFormat, quality_label
 from apps.core.models import ServiceSettings
 from apps.intake.artists import artist_key, find_in_dictionary, style_artist, style_title
 from apps.intake.collection import albums_like
@@ -270,7 +271,7 @@ def _collect(path: str) -> _Analysis | None:
     if album is None:
         return None
 
-    analysis = _Analysis(album, service.case_style, list(album.issues), genres=_known_genres())
+    analysis = _Analysis(album, service.case_style, list(album.issues), genres=known_genres())
     _read_files(root, analysis)
     _fix_encoding(analysis)
     _build_tracks(root, analysis)
@@ -908,19 +909,6 @@ def _country_code(text: str) -> str:
     if len(value) == 2 and value.isalpha():
         return value.upper()
     return COUNTRIES.get(value.casefold(), "")
-
-
-def _known_genres() -> dict[str, str]:
-    """Жанры коллекции: написание без учёта регистра → как оно уже записано.
-
-    При двух написаниях одного жанра берётся написание альбомов: по нему
-    работает фильтр медиатеки.
-    """
-    genres: dict[str, str] = {}
-    for model in (Track, Album):
-        names = model.objects.exclude(genre="").values_list("genre", flat=True).distinct()
-        genres.update({name.casefold(): name for name in sorted(names)})
-    return genres
 
 
 def _kind(audio: AudioFile) -> str:
