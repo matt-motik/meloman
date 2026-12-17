@@ -9,6 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import environ
+from celery.schedules import crontab
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -125,6 +126,28 @@ SIMPLE_JWT = {
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
 REDIS_URL = env.str("REDIS_URL", default="redis://localhost:6379/0")
+
+# Один кэш на веб и воркеры: сброс кэша настроек сразу виден всем процессам.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_URL,
+    },
+}
+
+CELERY_BROKER_URL = REDIS_URL
+CELERY_TIMEZONE = TIME_ZONE
+# Результаты задач никто не читает: итоги сканирования пишутся в журнал.
+CELERY_TASK_IGNORE_RESULT = True
+CELERY_BEAT_SCHEDULE = {
+    # Интервал сканирования хранится в настройках сервиса и меняется без
+    # перезапуска, поэтому beat раз в минуту спрашивает, не пора ли.
+    "scan-tick": {"task": "apps.intake.tasks.scan_tick", "schedule": 60.0},
+    "flush-expired-tokens": {
+        "task": "apps.users.tasks.flush_expired_tokens",
+        "schedule": crontab(hour=4, minute=0),
+    },
+}
 
 MUSICBRAINZ_CONTACT = env.str(
     "MUSICBRAINZ_CONTACT", default="https://github.com/matt-motik/meloman"

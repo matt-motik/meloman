@@ -15,8 +15,10 @@ def fast_password_hasher(settings):
 
 
 @pytest.fixture(autouse=True)
-def clear_cache():
-    # Кэш живёт в памяти процесса и пережил бы тест вместе с откатом базы.
+def local_cache(settings):
+    # Тестам не нужен Redis: кэш в памяти процесса. Чистим его перед каждым
+    # тестом — иначе он пережил бы тест вместе с откатом базы.
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
     cache.clear()
 
 
