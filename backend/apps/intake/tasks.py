@@ -3,7 +3,9 @@
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import datetime, timedelta
+from typing import Any
 
 from celery import shared_task
 from django.core.cache import cache
@@ -22,6 +24,7 @@ ANALYSIS_TIME_LIMIT = 5 * 60
 
 SCAN_LOCK_KEY = "intake:scan:lock"
 LAST_SCAN_KEY = "intake:scan:last_started"
+LAST_RESULT_KEY = "intake:scan:last_result"
 # Если воркер упадёт посреди сканирования, блокировка снимется сама.
 SCAN_LOCK_SECONDS = 60 * 60
 
@@ -48,6 +51,17 @@ def last_scan_started() -> datetime | None:
     return started
 
 
+def last_scan_result() -> dict[str, Any] | None:
+    """Итог последнего сканирования: когда закончилось и что нашло.
+
+    Returns:
+        `finished_at`, `completed` (False — папки Incoming не было) и `summary`
+        с итогами, или None, если сканирований ещё не было.
+    """
+    result: dict[str, Any] | None = cache.get(LAST_RESULT_KEY)
+    return result
+
+
 @shared_task
 def scan_incoming(user_id: int | None = None) -> None:
     """Сканирует Incoming. `user_id` — кто запустил; None — расписание."""
@@ -58,6 +72,13 @@ def scan_incoming(user_id: int | None = None) -> None:
         cache.set(LAST_SCAN_KEY, timezone.now(), timeout=None)
         user = User.objects.filter(pk=user_id).first() if user_id else None
         summary = scan(user)
+        # Итог нужен экрану очереди, а журнал искать по нему неудобно.
+        result = {
+            "finished_at": timezone.now(),
+            "completed": summary is not None,
+            "summary": asdict(summary) if summary else None,
+        }
+        cache.set(LAST_RESULT_KEY, result, timeout=None)
         logger.info(summary.message() if summary else "Сканирование не выполнено")
     queue_analysis()
 
