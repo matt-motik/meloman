@@ -62,6 +62,25 @@ class UserRefSerializer(serializers.Serializer[Any]):
     username = serializers.CharField()
 
 
+class ArtistRefSerializer(serializers.Serializer[Any]):
+    """Исполнитель словаря: ID, имя и уточнение для одноимённых."""
+
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    disambiguation = serializers.CharField()
+
+
+class ReturnSerializer(serializers.Serializer[Any]):
+    """Возврат кандидата в очередь."""
+
+    comment = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=1000,
+        help_text="Пояснение — например, почему владелец забирает чужого кандидата.",
+    )
+
+
 class CandidateSerializer(serializers.ModelSerializer[Candidate]):
     """Кандидат в очереди Входящих."""
 
@@ -207,6 +226,9 @@ class CandidateDetailSerializer(CandidateSerializer):
     musicbrainz_releases = ReleaseVariantSerializer(many=True)
     similar_artists = serializers.SerializerMethodField()
     collection_albums = serializers.SerializerMethodField()
+    chosen_artist = ArtistRefSerializer(
+        allow_null=True, help_text="Выбранный существующий исполнитель словаря."
+    )
 
     class Meta(CandidateSerializer.Meta):
         fields = (
@@ -218,6 +240,9 @@ class CandidateDetailSerializer(CandidateSerializer):
             "musicbrainz_release_id",
             "similar_artists",
             "collection_albums",
+            "chosen_artist",
+            "new_artist_name",
+            "new_artist_disambiguation",
             "duplicate_decision",
             "finished_at",
             "resolution_comment",

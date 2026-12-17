@@ -45,6 +45,7 @@ class CandidateAdmin(admin.ModelAdmin):
     autocomplete_fields = (
         "taken_by",
         "finished_by",
+        "chosen_artist",
         "duplicate_album",
         "duplicate_candidate",
         "album",

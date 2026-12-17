@@ -19,15 +19,22 @@ def assert_integrity_error(create):
 
 
 class TestCandidate:
-    def test_in_progress_requires_owner(self):
-        assert_integrity_error(lambda: CandidateFactory.create(status=CandidateStatus.IN_PROGRESS))
+    @pytest.mark.parametrize("owned", [CandidateStatus.IN_PROGRESS, CandidateStatus.ADDING])
+    def test_owned_status_requires_owner(self, owned):
+        assert_integrity_error(lambda: CandidateFactory.create(status=owned))
 
-    def test_in_progress_with_owner(self):
-        candidate = CandidateFactory.create(
-            status=CandidateStatus.IN_PROGRESS, taken_by=UserFactory.create()
-        )
+    @pytest.mark.parametrize("owned", [CandidateStatus.IN_PROGRESS, CandidateStatus.ADDING])
+    def test_owned_status_with_owner(self, owned):
+        candidate = CandidateFactory.create(status=owned, taken_by=UserFactory.create())
 
         assert candidate.taken_by is not None
+
+    def test_candidate_being_added_blocks_folder(self):
+        CandidateFactory.create(
+            path="Beatles/Help!", status=CandidateStatus.ADDING, taken_by=UserFactory.create()
+        )
+
+        assert_integrity_error(lambda: CandidateFactory.create(path="Beatles/Help!"))
 
     def test_two_open_candidates_for_same_folder_rejected(self):
         CandidateFactory.create(path="Beatles/Help!")

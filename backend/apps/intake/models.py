@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator
 from django.db import models
 
-from apps.catalog.models import Album, AudioProperties
+from apps.catalog.models import Album, Artist, AudioProperties
 from apps.core.models import TimeStampedModel
 
 
@@ -13,12 +13,15 @@ class CandidateStatus(models.TextChoices):
     ANALYZING = "analyzing", "Анализ"
     READY = "ready", "Готов к проверке"
     IN_PROGRESS = "in_progress", "В работе"
+    ADDING = "adding", "Добавляется"
     ACCEPTED = "accepted", "Принят"
     REJECTED = "rejected", "Отклонён"
     ERROR = "error", "Ошибка разбора"
 
 
 CLOSED_STATUSES = (CandidateStatus.ACCEPTED, CandidateStatus.REJECTED)
+# Кандидат за человеком: правит только он, а упавшее добавление вернётся к нему же.
+OWNED_STATUSES = (CandidateStatus.IN_PROGRESS, CandidateStatus.ADDING)
 
 
 class DuplicateDecision(models.TextChoices):
@@ -91,6 +94,24 @@ class Candidate(TimeStampedModel):
         related_name="taken_candidates",
     )
     taken_at = models.DateTimeField("взят в работу", null=True, blank=True)
+    chosen_artist = models.ForeignKey(
+        Artist,
+        verbose_name="выбранный исполнитель",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Существующий эталон из словаря.",
+    )
+    new_artist_name = models.CharField(
+        "новый исполнитель",
+        max_length=255,
+        blank=True,
+        help_text="Если в словаре нужного нет: эталон создаётся при добавлении альбома.",
+    )
+    new_artist_disambiguation = models.CharField(
+        "уточнение нового исполнителя", max_length=255, blank=True
+    )
     duplicate_album = models.ForeignKey(
         Album,
         verbose_name="дубликат в коллекции",
@@ -150,9 +171,8 @@ class Candidate(TimeStampedModel):
                 name="intake_candidate_unique_open_path",
             ),
             models.CheckConstraint(
-                condition=~models.Q(status=CandidateStatus.IN_PROGRESS)
-                | models.Q(taken_by__isnull=False),
-                name="intake_candidate_in_progress_has_owner",
+                condition=~models.Q(status__in=OWNED_STATUSES) | models.Q(taken_by__isnull=False),
+                name="intake_candidate_owned_has_owner",
             ),
             models.CheckConstraint(
                 condition=models.Q(duplicate_album__isnull=True)

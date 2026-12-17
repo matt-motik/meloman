@@ -1,21 +1,25 @@
+from collections.abc import Callable
 from datetime import timedelta
-from typing import Any, override
+from typing import Any, cast, override
 
 from django.db.models import Count, Prefetch, QuerySet
 from django.utils import timezone
 from drf_spectacular.utils import (
+    OpenApiExample,
     OpenApiResponse,
     extend_schema,
     extend_schema_view,
     inline_serializer,
 )
 from rest_framework import serializers, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.models import ServiceSettings
 from apps.core.permissions import HasPermissions, ModelPermissions
+from apps.intake import workflow
 from apps.intake.filters import CandidateFilter
 from apps.intake.incoming import AUDIO_EXTENSIONS
 from apps.intake.issues import ISSUE_DESCRIPTIONS
@@ -23,9 +27,11 @@ from apps.intake.models import Candidate, CandidateTrack
 from apps.intake.serializers import (
     CandidateDetailSerializer,
     CandidateSerializer,
+    ReturnSerializer,
     ScanStateSerializer,
 )
 from apps.intake.tasks import is_scan_running, last_scan_result, last_scan_started, scan_incoming
+from apps.users.models import User
 
 TAG = "Входящие"
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
@@ -48,6 +54,23 @@ CONFIDENCE_SCALE = """\
 исполнителю, альбому и названиям треков."""
 
 MESSAGE = inline_serializer("Message", {"detail": serializers.CharField()})
+NOT_FOUND = OpenApiResponse(description="Кандидата нет.")
+
+
+def _conflict(example: str) -> OpenApiResponse:
+    return OpenApiResponse(
+        MESSAGE,
+        description="Кандидат не в том статусе: его уже взяли, вернули или закрыли.",
+        examples=[OpenApiExample("Не тот статус", value={"detail": example})],
+    )
+
+
+def _forbidden(example: str) -> OpenApiResponse:
+    return OpenApiResponse(
+        MESSAGE,
+        description="Нет права или кандидат в работе у другого человека.",
+        examples=[OpenApiExample("Нет доступа", value={"detail": example})],
+    )
 
 
 @extend_schema(tags=[TAG])
@@ -130,26 +153,103 @@ class ScanView(APIView):
 @extend_schema(tags=[TAG])
 class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
     permission_classes = (ModelPermissions,)
+    # Тонкие проверки — чей кандидат, своего или чужого возвращают — в workflow.
+    action_permissions = {
+        "take": ("intake.take_candidate",),
+        "return_": ("intake.view_candidate",),
+    }
     filterset_class = CandidateFilter
     search_fields = ("detected_artist", "detected_album", "path")
     ordering_fields = ("confidence", "created_at", "updated_at")
     ordering = ("created_at",)
+
+    # Действия, которые отвечают полной карточкой кандидата.
+    CARD_ACTIONS = frozenset({"retrieve", "take", "return_"})
 
     @override
     def get_queryset(self) -> QuerySet[Candidate]:
         queryset = Candidate.objects.select_related("taken_by").annotate(
             track_count=Count("tracks")
         )
-        if self.action == "retrieve":
+        if self.action in self.CARD_ACTIONS:
             tracks = CandidateTrack.objects.prefetch_related("proposals")
-            queryset = queryset.prefetch_related(Prefetch("tracks", queryset=tracks), "proposals")
+            queryset = queryset.select_related("chosen_artist").prefetch_related(
+                Prefetch("tracks", queryset=tracks), "proposals"
+            )
         return queryset
 
     @override
     def get_serializer_class(self) -> type[serializers.BaseSerializer[Candidate]]:
-        if self.action == "retrieve":
+        if self.action in self.CARD_ACTIONS:
             return CandidateDetailSerializer
         return CandidateSerializer
+
+    @extend_schema(
+        summary="Взять в работу",
+        description=(
+            "Кандидат переходит из «готов к проверке» в «в работе» и закрепляется за вами: "
+            "пока он у вас, другие его не правят. Нужно право «Брать кандидата в работу "
+            "и править» (роль «Пополнение»). Если двое берут одного кандидата одновременно, "
+            "успевает первый, второй получает 409."
+        ),
+        request=None,
+        responses={
+            200: CandidateDetailSerializer,
+            401: NO_TOKEN,
+            403: _forbidden("Нет права брать кандидатов в работу."),
+            404: NOT_FOUND,
+            409: _conflict("Кандидат уже в работе у anna."),
+        },
+    )
+    @action(detail=True, methods=["post"])
+    def take(self, request: Request, pk: str) -> Response:
+        """Берёт кандидата в работу."""
+        candidate = self.get_object()
+        return self._transition(lambda user: workflow.take(candidate, user), candidate)
+
+    @extend_schema(
+        summary="Вернуть в очередь",
+        description=(
+            "Кандидат из «в работе» возвращается в «готов к проверке», и его может взять "
+            "кто угодно. Выбор, сделанный в карточке, сохраняется. Своего кандидата "
+            "возвращает тот, кто его взял; чужого — только владелец (право «Возвращать "
+            "в очередь чужих кандидатов»), с комментарием, почему."
+        ),
+        request=ReturnSerializer,
+        responses={
+            200: CandidateDetailSerializer,
+            401: NO_TOKEN,
+            403: _forbidden(
+                "Кандидат в работе у anna — вернуть его может тот, кто взял, или владелец."
+            ),
+            404: NOT_FOUND,
+            409: _conflict("Вернуть в очередь можно только кандидата в работе."),
+        },
+    )
+    @action(detail=True, methods=["post"], url_path="return")
+    def return_(self, request: Request, pk: str) -> Response:
+        """Возвращает кандидата в очередь."""
+        candidate = self.get_object()
+        body = ReturnSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        comment = body.validated_data.get("comment", "")
+        return self._transition(
+            lambda user: workflow.return_to_queue(candidate, user, comment), candidate
+        )
+
+    def _transition(
+        self, transition: Callable[[User], Candidate], candidate: Candidate
+    ) -> Response:
+        """Выполняет переход и отвечает карточкой, а ошибку перехода — 409 или 403."""
+        try:
+            transition(cast(User, self.request.user))
+        except workflow.WrongStatusError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_409_CONFLICT)
+        except workflow.NotAllowedError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_403_FORBIDDEN)
+        # Заново из базы: карточке нужны подсчёты и связи из get_queryset.
+        fresh = self.get_queryset().get(pk=candidate.pk)
+        return Response(self.get_serializer(fresh).data)
 
 
 def _scan_state() -> dict[str, Any]:
