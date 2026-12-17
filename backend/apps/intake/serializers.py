@@ -106,6 +106,28 @@ class ReturnSerializer(serializers.Serializer[Any]):
     )
 
 
+class ReleaseChoiceSerializer(serializers.Serializer[Any]):
+    """Выбор издания MusicBrainz."""
+
+    release_id = serializers.UUIDField(
+        help_text="MBID издания — из найденных при разборе или из своего поиска."
+    )
+
+
+class MusicBrainzSearchSerializer(serializers.Serializer[Any]):
+    """Свой запрос к MusicBrainz, когда разбор не нашёл нужное издание."""
+
+    artist = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    album = serializers.CharField(required=False, allow_blank=True, max_length=500)
+    catalog_number = serializers.CharField(required=False, allow_blank=True, max_length=100)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Без альбома и каталожного номера искать нечего: по одному исполнителю — сотни."""
+        if not (attrs.get("album", "").strip() or attrs.get("catalog_number", "").strip()):
+            raise serializers.ValidationError("Укажите альбом или каталожный номер.")
+        return attrs
+
+
 class FieldChoiceSerializer(serializers.Serializer[Any]):
     """Выбор по одному полю: вариант, своё значение или «как в файле»."""
 

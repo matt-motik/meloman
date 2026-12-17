@@ -40,6 +40,10 @@ class MusicBrainzError(Exception):
     """MusicBrainz выключен, недоступен или ответил ошибкой."""
 
 
+class ReleaseNotFoundError(MusicBrainzError):
+    """Релиза с таким MBID в MusicBrainz нет: ошибка в запросе, а не в сервисе."""
+
+
 @dataclass
 class Release:
     """Издание альбома из поиска — один из вариантов для выбора.
@@ -225,7 +229,7 @@ def _get(path: str, params: dict[str, Any]) -> dict[str, Any]:
                 cache.set(key, data, timeout=CACHE_SECONDS)
                 return data
             if response.status_code == httpx.codes.NOT_FOUND:
-                raise MusicBrainzError("В MusicBrainz такого релиза нет.")
+                raise ReleaseNotFoundError("В MusicBrainz такого релиза нет.")
             if response.status_code != httpx.codes.SERVICE_UNAVAILABLE:
                 raise MusicBrainzError(f"MusicBrainz ответил ошибкой {response.status_code}.")
             problem = "сервер перегружен"

@@ -1,11 +1,14 @@
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import timedelta
 from typing import Any, cast, override
 
 from django.db.models import Count, Prefetch, QuerySet
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiExample,
+    OpenApiParameter,
     OpenApiResponse,
     extend_schema,
     extend_schema_view,
@@ -24,15 +27,20 @@ from apps.intake.filters import CandidateFilter
 from apps.intake.incoming import AUDIO_EXTENSIONS
 from apps.intake.issues import ISSUE_DESCRIPTIONS
 from apps.intake.models import Candidate, CandidateTrack
+from apps.intake.releases import choose_release, search_title
 from apps.intake.selection import save_selection
 from apps.intake.serializers import (
     CandidateDetailSerializer,
     CandidateSerializer,
+    MusicBrainzSearchSerializer,
+    ReleaseChoiceSerializer,
+    ReleaseVariantSerializer,
     ReturnSerializer,
     ScanStateSerializer,
     SelectionSerializer,
 )
 from apps.intake.tasks import is_scan_running, last_scan_result, last_scan_started, scan_incoming
+from apps.integrations.musicbrainz import MusicBrainzError, ReleaseNotFoundError, search_releases
 from apps.users.models import User
 
 TAG = "Входящие"
@@ -57,6 +65,18 @@ CONFIDENCE_SCALE = """\
 
 MESSAGE = inline_serializer("Message", {"detail": serializers.CharField()})
 NOT_FOUND = OpenApiResponse(description="Кандидата нет.")
+MUSICBRAINZ_DOWN = OpenApiResponse(
+    MESSAGE,
+    description="MusicBrainz выключен в настройках или не отвечает.",
+    examples=[
+        OpenApiExample("Недоступен", value={"detail": "MusicBrainz недоступен: сервер перегружен."})
+    ],
+)
+EDIT_FORBIDDEN = "Кандидат в работе у anna — править его может только тот, кто взял."
+EDIT_CONFLICT = (
+    "Править можно только кандидата в работе, а этот — «Готов к проверке». "
+    "Сначала возьмите его в работу."
+)
 
 
 def _conflict(example: str) -> OpenApiResponse:
@@ -160,6 +180,8 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         "take": ("intake.take_candidate",),
         "return_": ("intake.view_candidate",),
         "selection": ("intake.take_candidate",),
+        "musicbrainz_release": ("intake.take_candidate",),
+        "musicbrainz_search": ("intake.take_candidate",),
     }
     filterset_class = CandidateFilter
     search_fields = ("detected_artist", "detected_album", "path")
@@ -167,7 +189,7 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
     ordering = ("created_at",)
 
     # Действия, которые отвечают полной карточкой кандидата.
-    CARD_ACTIONS = frozenset({"retrieve", "take", "return_", "selection"})
+    CARD_ACTIONS = frozenset({"retrieve", "take", "return_", "selection", "musicbrainz_release"})
 
     @override
     def get_queryset(self) -> QuerySet[Candidate]:
@@ -279,12 +301,9 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
                 )
             ),
             401: NO_TOKEN,
-            403: _forbidden("Кандидат в работе у anna — править его может только тот, кто взял."),
+            403: _forbidden(EDIT_FORBIDDEN),
             404: NOT_FOUND,
-            409: _conflict(
-                "Править можно только кандидата в работе, а этот — «Готов к проверке». "
-                "Сначала возьмите его в работу."
-            ),
+            409: _conflict(EDIT_CONFLICT),
         },
     )
     @action(detail=True, methods=["put"])
@@ -302,19 +321,118 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
 
         return self._transition(save, candidate)
 
+    @extend_schema(
+        summary="Выбрать издание MusicBrainz",
+        description=(
+            "Выбирает издание из найденных при разборе (`musicbrainz_releases` в карточке) "
+            "или из своего поиска — тогда оно добавляется к найденным. Варианты MusicBrainz "
+            "пересобираются по выбранному изданию. Выбор по другим источникам и свои "
+            "значения не меняются; поле, взятое из MusicBrainz, остаётся взятым из "
+            "MusicBrainz — уже из нового издания.\n\n"
+            "Только для кандидата в работе у вас, право «Брать кандидата в работу и править»."
+        ),
+        request=ReleaseChoiceSerializer,
+        responses={
+            200: CandidateDetailSerializer,
+            400: OpenApiResponse(
+                description='Такого издания в MusicBrainz нет: `{"release_id": [...]}`.'
+            ),
+            401: NO_TOKEN,
+            403: _forbidden(EDIT_FORBIDDEN),
+            404: NOT_FOUND,
+            409: _conflict(EDIT_CONFLICT),
+            503: MUSICBRAINZ_DOWN,
+        },
+    )
+    @action(detail=True, methods=["post"], url_path="musicbrainz-release")
+    def musicbrainz_release(self, request: Request, pk: str) -> Response:
+        """Выбирает издание MusicBrainz."""
+        candidate = self.get_object()
+
+        def choose(user: User) -> Candidate:
+            workflow.ensure_editable(candidate, user)
+            body = ReleaseChoiceSerializer(data=request.data)
+            body.is_valid(raise_exception=True)
+            choose_release(candidate, user, str(body.validated_data["release_id"]))
+            return candidate
+
+        try:
+            return self._transition(choose, candidate)
+        except ReleaseNotFoundError:
+            return Response(
+                {"release_id": ["В MusicBrainz такого издания нет."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except MusicBrainzError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    @extend_schema(
+        summary="Искать издание в MusicBrainz",
+        description=(
+            "Свой запрос к MusicBrainz, когда разбор не нашёл нужное издание: альбом, "
+            "каталожный номер или оба, исполнитель уточняет поиск по альбому. Хвосты "
+            "в скобках у альбома отбрасываются. Найденное выбирается методом «Выбрать "
+            "издание MusicBrainz».\n\n"
+            "Только для кандидата в работе у вас: искать — часть правки, а запросы "
+            "к MusicBrainz ограничены одним в секунду на весь сервис."
+        ),
+        parameters=[
+            OpenApiParameter("artist", OpenApiTypes.STR, description="Исполнитель."),
+            OpenApiParameter("album", OpenApiTypes.STR, description="Альбом."),
+            OpenApiParameter(
+                "catalog_number", OpenApiTypes.STR, description="Каталожный номер издания."
+            ),
+        ],
+        responses={
+            200: ReleaseVariantSerializer(many=True),
+            400: OpenApiResponse(description="Не указаны ни альбом, ни каталожный номер."),
+            401: NO_TOKEN,
+            403: _forbidden(EDIT_FORBIDDEN),
+            404: NOT_FOUND,
+            409: _conflict(EDIT_CONFLICT),
+            503: MUSICBRAINZ_DOWN,
+        },
+    )
+    @action(detail=True, methods=["get"], url_path="musicbrainz-search")
+    def musicbrainz_search(self, request: Request, pk: str) -> Response:
+        """Ищет издания в MusicBrainz по запросу принимающего."""
+        candidate = self.get_object()
+        try:
+            workflow.ensure_editable(candidate, cast(User, request.user))
+        except workflow.TransitionError as e:
+            return _refusal(e)
+        query = MusicBrainzSearchSerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        data = query.validated_data
+        try:
+            found = search_releases(
+                data.get("artist", "").strip(),
+                search_title(data.get("album", "")),
+                catalog_number=data.get("catalog_number", "").strip(),
+            )
+        except MusicBrainzError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        releases = [asdict(release) for release in found]
+        return Response(ReleaseVariantSerializer(releases, many=True).data)
+
     def _transition(
         self, transition: Callable[[User], Candidate], candidate: Candidate
     ) -> Response:
         """Выполняет переход и отвечает карточкой, а ошибку перехода — 409 или 403."""
         try:
             transition(cast(User, self.request.user))
-        except workflow.WrongStatusError as e:
-            return Response({"detail": str(e)}, status=status.HTTP_409_CONFLICT)
-        except workflow.NotAllowedError as e:
-            return Response({"detail": str(e)}, status=status.HTTP_403_FORBIDDEN)
+        except workflow.TransitionError as e:
+            return _refusal(e)
         # Заново из базы: карточке нужны подсчёты и связи из get_queryset.
         fresh = self.get_queryset().get(pk=candidate.pk)
         return Response(self.get_serializer(fresh).data)
+
+
+def _refusal(error: workflow.TransitionError) -> Response:
+    """Ошибка перехода как ответ: не тот статус — 409, нет доступа — 403."""
+    forbidden = isinstance(error, workflow.NotAllowedError)
+    code = status.HTTP_403_FORBIDDEN if forbidden else status.HTTP_409_CONFLICT
+    return Response({"detail": str(error)}, status=code)
 
 
 def _scan_state() -> dict[str, Any]:
