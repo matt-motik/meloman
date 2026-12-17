@@ -62,6 +62,26 @@ class Candidate(TimeStampedModel):
         "достоверность, %", null=True, blank=True, validators=[MaxValueValidator(100)]
     )
     parse_errors = models.JSONField("ошибки разбора", default=list, blank=True)
+    quality = models.CharField(
+        "качество", max_length=30, blank=True, help_text="По файлам: «FLAC 24-96», «DSD64»."
+    )
+    musicbrainz_releases = models.JSONField(
+        "варианты релиза MusicBrainz",
+        default=list,
+        blank=True,
+        help_text="Найденные издания: страна, год, лейбл, каталожный номер, число треков.",
+    )
+    musicbrainz_release_id = models.UUIDField(
+        "выбранный релиз MusicBrainz",
+        null=True,
+        blank=True,
+        help_text="Отмечен при разборе, окончательно выбирает принимающий.",
+    )
+    analysis_attempts = models.PositiveSmallIntegerField(
+        "неудачных разборов",
+        default=0,
+        help_text="После двух подряд разбор не повторяется, пока папка не изменится.",
+    )
     taken_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="в работе у",
@@ -188,6 +208,11 @@ class ProposalField(models.TextChoices):
     ALBUM = "album", "Альбом"
     YEAR = "year", "Год"
     GENRE = "genre", "Жанр"
+    EDITION = "edition", "Издание"
+    RELEASE_YEAR = "release_year", "Год издания"
+    COUNTRY = "country", "Страна издания"
+    LABEL = "label", "Лейбл"
+    CATALOG_NUMBER = "catalog_number", "Каталожный номер"
     TRACK_TITLE = "track_title", "Название трека"
     TRACK_ARTIST = "track_artist", "Исполнитель трека"
     TRACK_GENRE = "track_genre", "Жанр трека"

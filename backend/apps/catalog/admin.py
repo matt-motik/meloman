@@ -35,10 +35,10 @@ class TrackInline(admin.TabularInline):
 
 @admin.register(Album)
 class AlbumAdmin(admin.ModelAdmin):
-    list_display = ("title", "artist", "year", "genre", "edition", "deleted_at")
+    list_display = ("title", "artist", "year", "genre", "edition", "quality", "deleted_at")
     list_select_related = ("artist",)
-    list_filter = (("deleted_at", admin.EmptyFieldListFilter), "genre")
-    search_fields = ("title", "artist__name", "path")
+    list_filter = (("deleted_at", admin.EmptyFieldListFilter), "genre", "country")
+    search_fields = ("title", "artist__name", "path", "catalog_number")
     autocomplete_fields = ("artist", "added_by", "deleted_by")
     readonly_fields = ("created_at", "updated_at")
     inlines = (TrackInline,)

@@ -4,7 +4,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.utils import timezone
 
-from apps.catalog.models import Album, Artist, AudioFormat
+from apps.catalog.models import Album, Artist, AudioFormat, Track
 from tests.factories import (
     AlbumFactory,
     ArtistAliasFactory,
@@ -82,6 +82,28 @@ class TestAlbum:
 
         assert album.artist.albums.count() == 2
 
+    def test_other_quality_allowed(self):
+        album = AlbumFactory.create(title="Risk", quality="FLAC 16-44")
+        AlbumFactory.create(artist=album.artist, title="Risk", quality="FLAC 24-192", path="hires")
+
+        assert album.artist.albums.count() == 2
+
+    def test_same_edition_and_quality_rejected(self):
+        album = AlbumFactory.create(title="Risk", edition="Japan", quality="FLAC 16-44")
+
+        assert_integrity_error(
+            lambda: AlbumFactory.create(
+                artist=album.artist,
+                title="Risk",
+                edition="Japan",
+                quality="FLAC 16-44",
+                path="copy",
+            )
+        )
+
+    def test_release_year_out_of_range_rejected_by_database(self):
+        assert_integrity_error(lambda: AlbumFactory.create(release_year=999))
+
     def test_same_album_allowed_when_old_one_in_trash(self):
         album = AlbumFactory.create(title="Help!", deleted_at=timezone.now())
         AlbumFactory.create(artist=album.artist, title="Help!", path="new")
@@ -134,21 +156,29 @@ class TestTrack:
         assert_integrity_error(lambda: TrackFactory.create(cue_start_ms=60_000, cue_end_ms=30_000))
 
     @pytest.mark.parametrize(
-        ("audio_format", "sample_rate", "bit_depth", "expected"),
+        ("audio_format", "sample_rate", "bit_depth", "bitrate", "expected"),
         [
-            (AudioFormat.FLAC, 44_100, 16, "16/44.1"),
-            (AudioFormat.FLAC, 96_000, 24, "24/96"),
-            (AudioFormat.WAV, 48_000, 24, "24/48"),
-            (AudioFormat.DSF, 2_822_400, None, "DSD64"),
-            (AudioFormat.DSF, 5_644_800, None, "DSD128"),
+            (AudioFormat.FLAC, 44_100, 16, None, "FLAC 16-44"),
+            (AudioFormat.FLAC, 192_000, 24, None, "FLAC 24-192"),
+            (AudioFormat.ALAC, 96_000, 24, None, "ALAC 24-96"),
+            (AudioFormat.WAVPACK, 88_200, 24, None, "WV 24-88"),
+            (AudioFormat.DSF, 2_822_400, None, None, "DSD64"),
+            (AudioFormat.DFF, 11_289_600, None, None, "DSD256"),
+            (AudioFormat.MP3, 44_100, None, 320, "MP3 320"),
+            (AudioFormat.OPUS, 48_000, None, 160, "Opus 160"),
+            (AudioFormat.VORBIS, 44_100, None, None, "OGG"),
         ],
     )
-    def test_quality(self, audio_format, sample_rate, bit_depth, expected):
+    def test_quality(self, audio_format, sample_rate, bit_depth, bitrate, expected):
         track = TrackFactory.build(
-            format=audio_format, sample_rate=sample_rate, bit_depth=bit_depth
+            format=audio_format, sample_rate=sample_rate, bit_depth=bit_depth, bitrate=bitrate
         )
 
         assert track.quality == expected
+
+    def test_quality_of_empty_row(self):
+        # Admin показывает качество и для пустой строки-шаблона инлайна.
+        assert Track().quality == ""
 
     def test_str(self):
         track = TrackFactory.build(disc_number=2, track_number=3, title="Yesterday")
