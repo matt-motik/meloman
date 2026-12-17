@@ -47,5 +47,8 @@ jobs:
       - name: Mypy
         run: uv run mypy .
 
+      - name: ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Тесты
         run: uv run pytest --cov
