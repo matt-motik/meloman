@@ -470,6 +470,24 @@ class TestAlbumVariants:
         }
 
 
+class TestCollectionAlbum:
+    def test_most_similar_album_recorded(self, incoming):
+        queen = ArtistFactory.create(name="Queen")
+        AlbumFactory.create(artist=queen, title="A Kind of Magic (Remastered)", year=2011)
+        closest = AlbumFactory.create(artist=queen, title="A Kind Of Magic", path="magic")
+        flac(incoming, "Magic/01.flac", ARTIST="Queen", ALBUM="A Kind Of Magic")
+
+        candidate = run("Magic")
+
+        assert candidate.duplicate_album == closest
+        assert candidate.duplicate_decision == ""
+
+    def test_nothing_in_collection(self, incoming):
+        flac(incoming, "Magic/01.flac", ARTIST="Queen", ALBUM="A Kind Of Magic")
+
+        assert run("Magic").duplicate_album is None
+
+
 class TestReanalysis:
     def test_user_choice_kept(self, incoming):
         flac(incoming, "Magic/01.flac", ALBUM="A Kind Of Magic")

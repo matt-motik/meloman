@@ -48,6 +48,7 @@ from apps.audit.models import JournalAction
 from apps.catalog.models import DSD_FORMATS, Album, AudioFormat, Track, quality_label
 from apps.core.models import ServiceSettings
 from apps.intake.artists import artist_key, find_in_dictionary, style_artist, style_title
+from apps.intake.collection import albums_like
 from apps.intake.incoming import DISC_SIBLING_RE, AlbumFolder, find_album
 from apps.intake.issues import Issue, IssueCode, IssueLevel, error, has_errors, warning
 from apps.intake.models import (
@@ -166,6 +167,7 @@ class _Analysis:
     releases: list[dict[str, Any]] = field(default_factory=list)
     release_id: str | None = None
     genres: dict[str, str] = field(default_factory=dict)
+    similar_album_id: int | None = None
 
     def genre(self, text: str) -> str:
         """Жанр в написании, которое уже есть в коллекции: «rock» → «Rock»."""
@@ -281,6 +283,7 @@ def _collect(path: str) -> _Analysis | None:
     _album_variants(analysis)
     _track_variants(analysis)
     _musicbrainz_variants(analysis)
+    analysis.similar_album_id = _similar_album(analysis)
     return analysis
 
 
@@ -647,6 +650,19 @@ def _musicbrainz_variants(analysis: _Analysis) -> None:
         analysis.add(ProposalField.TRACK_TITLE, source, title, confidence, track=index)
 
 
+def _similar_album(analysis: _Analysis) -> int | None:
+    """Самый похожий альбом коллекции — для фильтра очереди «уже есть в коллекции».
+
+    Полный список с изданиями показывает карточка кандидата, здесь — только первый.
+    """
+    albums = albums_like(
+        _best_value(analysis, ProposalField.ARTIST),
+        _best_value(analysis, ProposalField.ALBUM),
+        analysis.release_id or "",
+    )
+    return albums[0].id if albums else None
+
+
 def _best_value(analysis: _Analysis, field_name: str) -> str:
     """Лучший локальный вариант поля альбома — для поискового запроса."""
     found = [v for v in analysis.variants if v.field == field_name and v.track is None]
@@ -754,6 +770,7 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
     candidate.quality = analysis.quality
     candidate.musicbrainz_releases = analysis.releases
     candidate.musicbrainz_release_id = analysis.release_id
+    candidate.duplicate_album_id = analysis.similar_album_id
     candidate.fingerprint = analysis.album.fingerprint
     candidate.parse_errors = analysis.issues
     has_error = has_errors(analysis.issues)
