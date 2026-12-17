@@ -60,7 +60,7 @@ from apps.intake.models import (
     ProposalField,
     ProposalSource,
 )
-from apps.intake.releases import EDITION_FIELDS, look_up, release_values
+from apps.intake.releases import EDITION_FIELDS, look_up, look_up_chosen, release_values
 from apps.integrations.musicbrainz import MusicBrainzError
 
 logger = logging.getLogger(__name__)
@@ -152,12 +152,21 @@ class _Variant:
 
 
 @dataclass
+class _KeptRelease:
+    """Издание MusicBrainz, которое выбрал человек, и список найденных до разбора."""
+
+    id: str
+    releases: list[dict[str, Any]]
+
+
+@dataclass
 class _Analysis:
     """Всё, что разбор узнал о кандидате, до сохранения."""
 
     album: AlbumFolder
     style: str
     issues: list[Issue]
+    kept_release: _KeptRelease | None = None
     files: list[_File] = field(default_factory=list)
     tracks: list[_Track] = field(default_factory=list)
     sheets: list[tuple[CueSheet, bool]] = field(default_factory=list)
@@ -167,6 +176,7 @@ class _Analysis:
     quality: str = ""
     releases: list[dict[str, Any]] = field(default_factory=list)
     release_id: str | None = None
+    release_chosen: bool = False
     genres: dict[str, str] = field(default_factory=dict)
     similar_album_id: int | None = None
 
@@ -217,9 +227,9 @@ def run_analysis(candidate_id: int) -> bool:
     )
     if not started:
         return False
-    path = Candidate.objects.values_list("path", flat=True).get(pk=candidate_id)
+    current = Candidate.objects.get(pk=candidate_id)
     try:
-        analysis = _collect(path)
+        analysis = _collect(current.path, _kept_release(current))
         candidate = _store(candidate_id, analysis)
     except Exception as e:
         logger.exception("Разбор кандидата %s прерван", candidate_id)
@@ -228,7 +238,7 @@ def run_analysis(candidate_id: int) -> bool:
 
     if candidate is None:
         logger.info("Кандидат %s изменился во время разбора — итог не записан", candidate_id)
-    elif candidate.status == CandidateStatus.ERROR:
+    elif has_errors(candidate.parse_errors):
         first = next(i for i in candidate.parse_errors if i["level"] == IssueLevel.ERROR)
         record(JournalAction.CANDIDATE_PARSE_FAILED, target=candidate, message=first["message"])
     else:
@@ -253,14 +263,22 @@ def reset_stuck() -> None:
     for candidate in stuck:
         candidate.analysis_attempts += 1
         if candidate.analysis_attempts >= MAX_ATTEMPTS:
-            candidate.status = CandidateStatus.ERROR
+            candidate.status = _finished_status(candidate, has_error=True)
             candidate.parse_errors = [_interrupted(candidate.path)]
         else:
             candidate.status = CandidateStatus.NEW
         candidate.save(update_fields=["analysis_attempts", "status", "parse_errors", "updated_at"])
 
 
-def _collect(path: str) -> _Analysis | None:
+def _kept_release(candidate: Candidate) -> _KeptRelease | None:
+    """Издание, которое разбор должен оставить: его выбрал тот, кто взял кандидата."""
+    release_id = candidate.musicbrainz_release_id
+    if candidate.taken_by_id is None or not candidate.musicbrainz_release_chosen or not release_id:
+        return None
+    return _KeptRelease(str(release_id), candidate.musicbrainz_releases)
+
+
+def _collect(path: str, kept_release: _KeptRelease | None = None) -> _Analysis | None:
     """Сбор: всё о кандидате, без записи в базу. None — папки кандидата нет.
 
     Из базы здесь только читаются словарь исполнителей и жанры коллекции.
@@ -271,7 +289,13 @@ def _collect(path: str) -> _Analysis | None:
     if album is None:
         return None
 
-    analysis = _Analysis(album, service.case_style, list(album.issues), genres=known_genres())
+    analysis = _Analysis(
+        album,
+        service.case_style,
+        list(album.issues),
+        kept_release=kept_release,
+        genres=known_genres(),
+    )
     _read_files(root, analysis)
     _fix_encoding(analysis)
     _build_tracks(root, analysis)
@@ -306,7 +330,7 @@ def _store(candidate_id: int, analysis: _Analysis | None) -> Candidate | None:
         if candidate is None:
             return None
         if analysis is None:
-            candidate.status = CandidateStatus.ERROR
+            candidate.status = _finished_status(candidate, has_error=True)
             candidate.parse_errors = [
                 error(IssueCode.FOLDER_MISSING, "Папки кандидата нет в Incoming.", candidate.path)
             ]
@@ -314,6 +338,18 @@ def _store(candidate_id: int, analysis: _Analysis | None) -> Candidate | None:
         else:
             _save(candidate, analysis)
     return candidate
+
+
+def _finished_status(candidate: Candidate, *, has_error: bool) -> str:
+    """Статус после разбора.
+
+    Кандидата, которого разбирают заново по просьбе взявшего, разбор возвращает
+    тому же человеку — «в работу», даже с ошибками: они видны в карточке,
+    а подтвердить с ними не даст проверка подтверждения.
+    """
+    if candidate.taken_by_id is not None:
+        return CandidateStatus.IN_PROGRESS
+    return CandidateStatus.ERROR if has_error else CandidateStatus.READY
 
 
 # --- файлы, кодировка, треки --------------------------------------------------
@@ -602,16 +638,24 @@ def _musicbrainz_variants(analysis: _Analysis) -> None:
 
     Ищем по лучшим локальным вариантам исполнителя и альбома. Недоступность
     MusicBrainz разбор не останавливает: кандидат разбирается по файлам.
+
+    Если издание выбрал человек, оно остаётся выбранным, даже когда до MusicBrainz
+    не достучаться: тогда его вариантов в этот раз нет, а выбор не теряется.
     """
+    kept = analysis.kept_release
+    if kept is not None:
+        analysis.releases, analysis.release_id = list(kept.releases), kept.id
+        analysis.release_chosen = True
     if not settings.MUSICBRAINZ_ENABLED or has_errors(analysis.issues) or not analysis.tracks:
         return
+    query = (
+        _best_value(analysis, ProposalField.ARTIST),
+        _best_value(analysis, ProposalField.ALBUM),
+        _best_value(analysis, ProposalField.CATALOG_NUMBER),
+        len(analysis.tracks),
+    )
     try:
-        lookup = look_up(
-            _best_value(analysis, ProposalField.ARTIST),
-            _best_value(analysis, ProposalField.ALBUM),
-            _best_value(analysis, ProposalField.CATALOG_NUMBER),
-            len(analysis.tracks),
-        )
+        lookup = look_up(*query) if kept is None else look_up_chosen(kept.id, *query)
     except MusicBrainzError as e:
         analysis.issues.append(
             warning(
@@ -725,8 +769,19 @@ def _title_variant(
 
 
 def _save(candidate: Candidate, analysis: _Analysis) -> None:
+    album_proposals = candidate.proposals.filter(track__isnull=True)
+    # Кандидата в работе разбирают заново по просьбе того, кто его взял: чей вариант
+    # он отметил по полю альбома, тот и остаётся отмеченным, если разбор его снова нашёл.
+    chosen = (
+        {
+            p.field: (p.source, p.proposed_value)
+            for p in album_proposals.filter(is_selected=True).exclude(source=ProposalSource.USER)
+        }
+        if candidate.taken_by_id is not None
+        else {}
+    )
     candidate.tracks.all().delete()
-    candidate.proposals.filter(track__isnull=True).exclude(source=ProposalSource.USER).delete()
+    album_proposals.exclude(source=ProposalSource.USER).delete()
     user_fields = set(
         candidate.proposals.filter(
             source=ProposalSource.USER, is_selected=True, track__isnull=True
@@ -736,7 +791,7 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
     tracks = CandidateTrack.objects.bulk_create(
         [_candidate_track(candidate, t) for t in analysis.tracks]
     )
-    selected = _select(analysis.variants)
+    selected = _keep_chosen(_select(analysis.variants), analysis.variants, chosen)
     selected_ids = {id(v) for v in selected}
     proposals = [
         Proposal(
@@ -771,12 +826,43 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
     candidate.quality = analysis.quality
     candidate.musicbrainz_releases = analysis.releases
     candidate.musicbrainz_release_id = analysis.release_id
-    candidate.duplicate_album_id = analysis.similar_album_id
+    # Разбор, отметивший издание сам, снимает признак: выбора человека больше нет.
+    candidate.musicbrainz_release_chosen = analysis.release_chosen
+    # Если решение по похожему альбому уже принято, альбом выбрал человек — не трогаем.
+    if not candidate.duplicate_decision:
+        candidate.duplicate_album_id = analysis.similar_album_id
     candidate.fingerprint = analysis.album.fingerprint
     candidate.parse_errors = analysis.issues
-    has_error = has_errors(analysis.issues)
-    candidate.status = CandidateStatus.ERROR if has_error else CandidateStatus.READY
+    candidate.status = _finished_status(candidate, has_error=has_errors(analysis.issues))
     candidate.save()
+
+
+def _keep_chosen(
+    selected: list[_Variant],
+    variants: list[_Variant],
+    chosen: dict[str, tuple[str, str]],
+) -> list[_Variant]:
+    """Возвращает отметку на варианты полей альбома, которые выбрал человек.
+
+    Вариант ищется по источнику и значению: если разбор его больше не нашёл,
+    поле отмечается заново по обычным правилам.
+    """
+    by_field = {(v.field, v.track): v for v in selected}
+    for field_name, (source, value) in chosen.items():
+        same = next(
+            (
+                v
+                for v in variants
+                if v.track is None
+                and v.field == field_name
+                and v.source == source
+                and v.value == value
+            ),
+            None,
+        )
+        if same is not None:
+            by_field[(field_name, None)] = same
+    return list(by_field.values())
 
 
 def _select(variants: list[_Variant]) -> list[_Variant]:
@@ -832,7 +918,7 @@ def _fail(candidate_id: int, *, interrupted: bool) -> None:
             candidate.path,
         )
     Candidate.objects.filter(pk=candidate_id).update(
-        status=CandidateStatus.ERROR,
+        status=_finished_status(candidate, has_error=True),
         parse_errors=[issue],
         analysis_attempts=F("analysis_attempts") + 1,
         updated_at=timezone.now(),

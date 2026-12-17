@@ -106,6 +106,17 @@ class ReturnSerializer(serializers.Serializer[Any]):
     )
 
 
+class RejectSerializer(serializers.Serializer[Any]):
+    """Отклонение кандидата."""
+
+    comment = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=1000,
+        help_text="Почему отклонён: виден в карточке и в журнале.",
+    )
+
+
 class ReleaseChoiceSerializer(serializers.Serializer[Any]):
     """Выбор издания MusicBrainz."""
 
@@ -513,6 +524,7 @@ class CandidateDetailSerializer(CandidateSerializer):
             "tracks",
             "musicbrainz_releases",
             "musicbrainz_release_id",
+            "musicbrainz_release_chosen",
             "similar_artists",
             "collection_albums",
             "chosen_artist",

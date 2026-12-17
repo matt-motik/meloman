@@ -80,6 +80,11 @@ class Candidate(TimeStampedModel):
         blank=True,
         help_text="Отмечен при разборе, окончательно выбирает принимающий.",
     )
+    musicbrainz_release_chosen = models.BooleanField(
+        "издание выбрал человек",
+        default=False,
+        help_text="Повторный разбор кандидата в работе оставляет это издание, а не отмечает своё.",
+    )
     analysis_attempts = models.PositiveSmallIntegerField(
         "неудачных разборов",
         default=0,

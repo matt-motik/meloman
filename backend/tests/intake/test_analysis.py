@@ -553,8 +553,8 @@ class TestRunAnalysis:
         candidate = CandidateFactory.create(path="Help!", status=CandidateStatus.NEW)
         collect = analysis._collect
 
-        def collect_while_rejected(path):
-            result = collect(path)
+        def collect_while_rejected(path, kept_release):
+            result = collect(path, kept_release)
             # Пока шёл сбор, кандидата отклонили.
             Candidate.objects.filter(pk=candidate.pk).update(status=CandidateStatus.REJECTED)
             return result

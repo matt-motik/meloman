@@ -82,8 +82,8 @@ class Lookup:
 
     @property
     def exact(self) -> bool:
-        """Издание найдено по каталожному номеру: его поля издания можно отмечать."""
-        return self.marking.confidence == MUSICBRAINZ_CATALOG_CONFIDENCE
+        """Издание найдено по номеру или выбрано человеком: его поля издания можно отмечать."""
+        return self.marking.confidence in (MUSICBRAINZ_CATALOG_CONFIDENCE, CHOSEN_CONFIDENCE)
 
 
 def look_up(artist: str, album: str, catalog_number: str, track_count: int) -> Lookup:
@@ -105,6 +105,28 @@ def look_up(artist: str, album: str, catalog_number: str, track_count: int) -> L
     marking = mark_release(releases, catalog_number, track_count)
     details = get_release(marking.release.id) if marking.release else None
     return Lookup(releases, marking, details)
+
+
+def look_up_chosen(
+    release_id: str, artist: str, album: str, catalog_number: str, track_count: int
+) -> Lookup:
+    """Как `look_up`, но издание уже выбрал человек — оно и остаётся отмеченным.
+
+    Поиск всё равно идёт: список изданий в карточке обновляется. Если выбранное
+    нашлось в своём поиске человека, а не в поиске разбора, оно дописывается в список.
+
+    Raises:
+        MusicBrainzError: MusicBrainz выключен или недоступен.
+    """
+    releases = search_releases(artist, search_title(album), catalog_number=catalog_number)
+    details = get_release(release_id)
+    chosen = next((r for r in releases if r.id == details.id), None)
+    if chosen is None:
+        chosen = release_of(details)
+        releases = [*releases, chosen]
+    # Отметку по правилам не берём, но предупреждение о чужом номере в тегах — да.
+    mismatch = mark_release(releases, catalog_number, track_count).mismatch
+    return Lookup(releases, Marking(chosen, CHOSEN_CONFIDENCE, mismatch), details)
 
 
 def mark_release(releases: list[Release], catalog_number: str, track_count: int) -> Marking:
@@ -211,6 +233,11 @@ def choose_release(candidate: Candidate, user: User, release_id: str) -> None:
         workflow.ensure_editable(locked, user)
         before = str(locked.musicbrainz_release_id or "")
         if before == details.id:
+            # То же издание, что отметил разбор, но теперь его выбрал человек:
+            # повторный разбор должен его оставить.
+            if not locked.musicbrainz_release_chosen:
+                locked.musicbrainz_release_chosen = True
+                locked.save(update_fields=["musicbrainz_release_chosen", "updated_at"])
             return
         taken = set(
             locked.proposals.filter(
@@ -242,7 +269,12 @@ def choose_release(candidate: Candidate, user: User, release_id: str) -> None:
 
 def release_variant(details: ReleaseDetails) -> dict[str, Any]:
     """Издание в том виде, в каком варианты изданий лежат у кандидата."""
-    release = Release(
+    return asdict(release_of(details))
+
+
+def release_of(details: ReleaseDetails) -> Release:
+    """Издание как вариант для выбора — по его подробностям, без поиска."""
+    return Release(
         id=details.id,
         title=details.title,
         artist=details.artist,
@@ -253,7 +285,6 @@ def release_variant(details: ReleaseDetails) -> dict[str, Any]:
         track_count=len(details.tracks),
         disc_count=len({track.disc for track in details.tracks}),
     )
-    return asdict(release)
 
 
 def _apply_release(candidate: Candidate, details: ReleaseDetails) -> None:
@@ -285,7 +316,10 @@ def _apply_release(candidate: Candidate, details: ReleaseDetails) -> None:
     candidate.proposals.filter(source=ProposalSource.MUSICBRAINZ).delete()
     Proposal.objects.bulk_create(proposals)
     candidate.musicbrainz_release_id = details.id
-    candidate.save(update_fields=["musicbrainz_release_id", "updated_at"])
+    candidate.musicbrainz_release_chosen = True
+    candidate.save(
+        update_fields=["musicbrainz_release_id", "musicbrainz_release_chosen", "updated_at"]
+    )
 
 
 def search_title(album: str) -> str:

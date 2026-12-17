@@ -5,7 +5,10 @@ from rest_framework import status
 
 from apps.audit.models import JournalAction, JournalEntry
 from apps.core.models import ServiceSettings
-from apps.intake.models import CandidateStatus, ProposalField, ProposalSource
+from apps.intake import analysis
+from apps.intake.issues import IssueCode
+from apps.intake.models import Candidate, CandidateStatus, ProposalField, ProposalSource
+from apps.integrations.musicbrainz import MusicBrainzError
 from apps.users.roles import Role
 from tests.conftest import musicbrainz_json
 from tests.factories import CandidateFactory, ProposalFactory
@@ -333,3 +336,105 @@ class TestSearch:
         response = search(candidate, user=make_user(Role.LISTENER), album="Risk")
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+@pytest.fixture
+def reparse(anna, client_for, django_capture_on_commit_callbacks):
+    """Повторный разбор через API; задача разбора выполняется сразу после записи."""
+
+    def send(candidate, user=None):
+        with django_capture_on_commit_callbacks(execute=True):
+            response = client_for(user or anna).post(f"/api/v1/candidates/{candidate.pk}/reparse/")
+        assert response.status_code == status.HTTP_200_OK
+        candidate.refresh_from_db()
+        return candidate
+
+    return send
+
+
+class TestReparseKeepsChosenRelease:
+    def test_release_chosen_by_person_survives(self, in_work, choose, reparse):
+        choose(in_work, US_RISK)
+        in_work.refresh_from_db()
+        assert in_work.musicbrainz_release_chosen
+
+        candidate = reparse(in_work)
+
+        assert candidate.status == CandidateStatus.IN_PROGRESS
+        assert str(candidate.musicbrainz_release_id) == US_RISK
+        assert candidate.musicbrainz_release_chosen
+        # Поле было взято из MusicBrainz — и после разбора оно из выбранного издания.
+        assert selected(candidate, ProposalField.COUNTRY) == ("US", ProposalSource.MUSICBRAINZ)
+        country = candidate.proposals.get(
+            field=ProposalField.COUNTRY, source=ProposalSource.MUSICBRAINZ
+        )
+        assert country.confidence >= 95
+        assert US_RISK in {release["id"] for release in candidate.musicbrainz_releases}
+
+    def test_release_from_own_search_stays_in_list(self, in_work, choose, reparse, risk):
+        risk.get(f"release/{FOUND_IN_SEARCH}").respond(json=bare_release())
+        choose(in_work, FOUND_IN_SEARCH)
+
+        candidate = reparse(in_work)
+
+        assert str(candidate.musicbrainz_release_id) == FOUND_IN_SEARCH
+        ids = [release["id"] for release in candidate.musicbrainz_releases]
+        assert ids.count(FOUND_IN_SEARCH) == 1
+
+    def test_unavailable_musicbrainz_keeps_choice(self, in_work, choose, reparse, mocker):
+        choose(in_work, US_RISK)
+        in_work.refresh_from_db()
+        before = in_work.musicbrainz_releases
+        mocker.patch.object(
+            analysis, "look_up_chosen", side_effect=MusicBrainzError("MusicBrainz не отвечает.")
+        )
+
+        candidate = reparse(in_work)
+
+        assert str(candidate.musicbrainz_release_id) == US_RISK
+        assert candidate.musicbrainz_release_chosen
+        assert candidate.musicbrainz_releases == before
+        assert IssueCode.MUSICBRAINZ_UNAVAILABLE in [i["code"] for i in candidate.parse_errors]
+        # Старые варианты не держим: треки собраны заново, их названия не сопоставить.
+        assert not candidate.proposals.filter(source=ProposalSource.MUSICBRAINZ).exists()
+
+    def test_turned_off_musicbrainz_keeps_choice(self, in_work, choose, reparse, settings):
+        choose(in_work, US_RISK)
+        settings.MUSICBRAINZ_ENABLED = False
+
+        candidate = reparse(in_work)
+
+        assert str(candidate.musicbrainz_release_id) == US_RISK
+        assert candidate.musicbrainz_release_chosen
+        assert IssueCode.MUSICBRAINZ_UNAVAILABLE not in [i["code"] for i in candidate.parse_errors]
+
+    def test_confirming_marked_release_counts_as_choice(self, in_work, choose):
+        assert not in_work.musicbrainz_release_chosen
+
+        choose(in_work, JP_RISK)
+        response = choose(in_work, JP_RISK)
+
+        assert response.status_code == status.HTTP_200_OK
+        in_work.refresh_from_db()
+        assert in_work.musicbrainz_release_chosen
+        assert not JournalEntry.objects.filter(action=JournalAction.CANDIDATE_EDIT).exists()
+
+    def test_reparse_without_owner_marks_by_rules(self, in_work, choose, reparse):
+        choose(in_work, US_RISK)
+        Candidate.objects.filter(pk=in_work.pk).update(
+            status=CandidateStatus.READY, taken_by=None, taken_at=None
+        )
+
+        candidate = reparse(in_work)
+
+        assert candidate.status == CandidateStatus.READY
+        # Отмечено по каталожному номеру из имени папки, признак выбора снят.
+        assert str(candidate.musicbrainz_release_id) == JP_RISK
+        assert not candidate.musicbrainz_release_chosen
+
+    def test_card_shows_who_chose(self, in_work, choose, anna, client_for):
+        choose(in_work, US_RISK)
+
+        card = client_for(anna).get(f"/api/v1/candidates/{in_work.pk}/").json()
+
+        assert card["musicbrainz_release_chosen"] is True

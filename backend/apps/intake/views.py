@@ -33,6 +33,7 @@ from apps.intake.serializers import (
     CandidateDetailSerializer,
     CandidateSerializer,
     MusicBrainzSearchSerializer,
+    RejectSerializer,
     ReleaseChoiceSerializer,
     ReleaseVariantSerializer,
     ReturnSerializer,
@@ -182,6 +183,8 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         "selection": ("intake.take_candidate",),
         "musicbrainz_release": ("intake.take_candidate",),
         "musicbrainz_search": ("intake.take_candidate",),
+        "reparse": ("intake.take_candidate",),
+        "reject": ("intake.finish_candidate",),
     }
     filterset_class = CandidateFilter
     search_fields = ("detected_artist", "detected_album", "path")
@@ -189,7 +192,9 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
     ordering = ("created_at",)
 
     # Действия, которые отвечают полной карточкой кандидата.
-    CARD_ACTIONS = frozenset({"retrieve", "take", "return_", "selection", "musicbrainz_release"})
+    CARD_ACTIONS = frozenset(
+        {"retrieve", "take", "return_", "selection", "musicbrainz_release", "reparse", "reject"}
+    )
 
     @override
     def get_queryset(self) -> QuerySet[Candidate]:
@@ -414,6 +419,63 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
             return Response({"detail": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         releases = [asdict(release) for release in found]
         return Response(ReleaseVariantSerializer(releases, many=True).data)
+
+    @extend_schema(
+        summary="Разобрать заново",
+        description=(
+            "Кандидат возвращается в «новый», разбор ставится в очередь. Нужен, когда "
+            "папка изменилась после разбора или в словаре появился нужный исполнитель.\n\n"
+            "Готового к проверке и с ошибкой разбора может разобрать заново любой с правом "
+            "«Брать кандидата в работу». Кандидата в работе — только тот, кто его взял, "
+            "и после разбора кандидат снова у него «в работе». Выбор по полям альбома, "
+            "исполнитель и решение по похожему альбому сохраняются; свои значения полей "
+            "трека — нет: треки собираются заново."
+        ),
+        request=None,
+        responses={
+            200: CandidateDetailSerializer,
+            401: NO_TOKEN,
+            403: _forbidden(
+                "Кандидат в работе у anna — разобрать заново его может только тот, кто взял."
+            ),
+            404: NOT_FOUND,
+            409: _conflict("Кандидат сейчас разбирается — дождитесь окончания разбора."),
+        },
+    )
+    @action(detail=True, methods=["post"])
+    def reparse(self, request: Request, pk: str) -> Response:
+        """Отправляет кандидата на повторный разбор."""
+        candidate = self.get_object()
+        return self._transition(lambda user: workflow.reparse(candidate, user), candidate)
+
+    @extend_schema(
+        summary="Отклонить",
+        description=(
+            "Кандидат закрывается как «отклонён», с комментарием. Его папка в фоне "
+            "переносится из Incoming в корзину, в `rejected/` под тем же путём (у "
+            "многодисковых — все папки дисков; занятое имя — с датой и временем), — иначе "
+            "следующее сканирование сделало бы её новым кандидатом. Куда перенесено — "
+            "в поле `trash_path`, ошибка переноса — в журнале.\n\n"
+            "Готового к проверке и с ошибкой разбора может отклонить любой с правом "
+            "«Принимать и отклонять кандидатов»; кандидата в работе — только тот, кто его взял."
+        ),
+        request=RejectSerializer,
+        responses={
+            200: CandidateDetailSerializer,
+            401: NO_TOKEN,
+            403: _forbidden("Кандидат в работе у anna — отклонить его может только тот, кто взял."),
+            404: NOT_FOUND,
+            409: _conflict("Отклонить можно только открытого кандидата, а этот уже «Принят»."),
+        },
+    )
+    @action(detail=True, methods=["post"])
+    def reject(self, request: Request, pk: str) -> Response:
+        """Отклоняет кандидата."""
+        candidate = self.get_object()
+        body = RejectSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        comment = body.validated_data.get("comment", "")
+        return self._transition(lambda user: workflow.reject(candidate, user, comment), candidate)
 
     def _transition(
         self, transition: Callable[[User], Candidate], candidate: Candidate
