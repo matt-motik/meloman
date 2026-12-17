@@ -34,6 +34,8 @@ class IssueCode(StrEnum):
     MIXED_QUALITY = "mixed_quality"
     QUALITY_MISMATCH = "quality_mismatch"
     AMBIGUOUS_ARTIST = "ambiguous_artist"
+    MUSICBRAINZ_UNAVAILABLE = "musicbrainz_unavailable"
+    CATALOG_NUMBER_MISMATCH = "catalog_number_mismatch"
     ANALYSIS_FAILED = "analysis_failed"
     ANALYSIS_INTERRUPTED = "analysis_interrupted"
 

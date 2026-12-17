@@ -9,18 +9,23 @@
 1. Найти папку кандидата заново и прочитать аудиофайлы.
 2. Определить кодировку тегов по всему альбому и исправить «кракозябры».
 3. Собрать треки: по одному на файл или на трек CUE.
-4. Собрать варианты полей альбома и треков, посчитать достоверность.
-5. Сохранить треки, предложения и итог.
+4. Собрать варианты полей альбома и треков, в том числе из MusicBrainz.
+5. Сохранить треки, предложения и итог — одной транзакцией.
+
+Шаги 1–4 только читают: файлы, сеть и немного базы. Транзакция открывается
+лишь на запись, чтобы не держать её, пока идёт чтение диска и ответ MusicBrainz.
 """
 
 import logging
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from celery.exceptions import SoftTimeLimitExceeded
+from django.conf import settings
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
@@ -53,6 +58,8 @@ from apps.intake.models import (
     ProposalField,
     ProposalSource,
 )
+from apps.intake.releases import EDITION_FIELDS, look_up, release_values
+from apps.integrations.musicbrainz import MusicBrainzError
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +135,10 @@ class _Track:
 
 @dataclass
 class _Variant:
-    """Вариант значения поля от одного источника."""
+    """Вариант значения поля от одного источника.
+
+    `selectable=False` — вариант только предлагается, отмечать его нельзя.
+    """
 
     field: str
     source: str
@@ -136,6 +146,7 @@ class _Variant:
     original: str
     confidence: int
     track: int | None = None
+    selectable: bool = True
 
 
 @dataclass
@@ -151,6 +162,15 @@ class _Analysis:
     variants: list[_Variant] = field(default_factory=list)
     current: dict[tuple[str, int | None], str] = field(default_factory=dict)
     known_keys: set[str] = field(default_factory=set)
+    quality: str = ""
+    releases: list[dict[str, Any]] = field(default_factory=list)
+    release_id: str | None = None
+    genres: dict[str, str] = field(default_factory=dict)
+
+    def genre(self, text: str) -> str:
+        """Жанр в написании, которое уже есть в коллекции: «rock» → «Rock»."""
+        value = text.strip()
+        return self.genres.get(value.casefold(), value)
 
     def add(
         self,
@@ -161,11 +181,14 @@ class _Analysis:
         *,
         track: int | None = None,
         original: str = "",
+        selectable: bool = True,
     ) -> None:
         value = value.strip()
         if value:
             self.variants.append(
-                _Variant(field_name, source, value, original or value, confidence, track)
+                _Variant(
+                    field_name, source, value, original or value, confidence, track, selectable
+                )
             )
 
 
@@ -173,7 +196,11 @@ def run_analysis(candidate_id: int) -> bool:
     """Разбирает кандидата, если он ждёт разбора, и пишет итог в журнал.
 
     Переход в «анализ» — условным обновлением: два воркера не разберут одного
-    кандидата дважды. Исключение не роняет задачу: кандидат получает «ошибку
+    кандидата дважды. Дальше две фазы. Сбор читает файлы и ходит в MusicBrainz —
+    это секунды, и транзакцию на это время не держим. Сохранение — в транзакции
+    и только если кандидат всё ещё в «анализе»: если за время сбора его
+    отклонили или папка изменилась, свежий итог старое решение не затрёт.
+    Исключение на любой фазе не роняет задачу: кандидат получает «ошибку
     разбора» и счётчик неудач.
 
     Args:
@@ -187,16 +214,18 @@ def run_analysis(candidate_id: int) -> bool:
     )
     if not started:
         return False
-    candidate = Candidate.objects.get(pk=candidate_id)
+    path = Candidate.objects.values_list("path", flat=True).get(pk=candidate_id)
     try:
-        with transaction.atomic():
-            analyze(candidate)
+        analysis = _collect(path)
+        candidate = _store(candidate_id, analysis)
     except Exception as e:
         logger.exception("Разбор кандидата %s прерван", candidate_id)
         _fail(candidate_id, interrupted=isinstance(e, SoftTimeLimitExceeded))
         return True
 
-    if candidate.status == CandidateStatus.ERROR:
+    if candidate is None:
+        logger.info("Кандидат %s изменился во время разбора — итог не записан", candidate_id)
+    elif candidate.status == CandidateStatus.ERROR:
         first = next(i for i in candidate.parse_errors if i["level"] == IssueLevel.ERROR)
         record(JournalAction.CANDIDATE_PARSE_FAILED, target=candidate, message=first["message"])
     else:
@@ -228,26 +257,18 @@ def reset_stuck() -> None:
         candidate.save(update_fields=["analysis_attempts", "status", "parse_errors", "updated_at"])
 
 
-def analyze(candidate: Candidate) -> None:
-    """Разбирает кандидата: пересоздаёт треки и предложения, ставит итог.
+def _collect(path: str) -> _Analysis | None:
+    """Сбор: всё о кандидате, без записи в базу. None — папки кандидата нет.
 
-    Предложения, введённые пользователем, при повторном разборе сохраняются.
-
-    Args:
-        candidate: Кандидат; после разбора — в статусе «готов» или «ошибка».
+    Из базы здесь только читаются словарь исполнителей и жанры коллекции.
     """
     service = ServiceSettings.load()
     root = Path(service.incoming_path)
-    album = find_album(root, candidate.path)
+    album = find_album(root, path)
     if album is None:
-        candidate.status = CandidateStatus.ERROR
-        candidate.parse_errors = [
-            error(IssueCode.FOLDER_MISSING, "Папки кандидата нет в Incoming.", candidate.path)
-        ]
-        candidate.save(update_fields=["status", "parse_errors", "updated_at"])
-        return
+        return None
 
-    analysis = _Analysis(album, service.case_style, list(album.issues))
+    analysis = _Analysis(album, service.case_style, list(album.issues), genres=_known_genres())
     _read_files(root, analysis)
     _fix_encoding(analysis)
     _build_tracks(root, analysis)
@@ -256,10 +277,39 @@ def analyze(candidate: Candidate) -> None:
             error(IssueCode.NO_AUDIO, "Ни один аудиофайл не удалось прочитать.", album.path)
         )
     _check_mixed_albums(analysis)
-    quality = _quality(analysis)
+    analysis.quality = _quality(analysis)
     _album_variants(analysis)
     _track_variants(analysis)
-    _save(candidate, analysis, quality)
+    _musicbrainz_variants(analysis)
+    return analysis
+
+
+def _store(candidate_id: int, analysis: _Analysis | None) -> Candidate | None:
+    """Сохранение: треки, предложения и итог — если кандидат всё ещё в «анализе».
+
+    Предложения, введённые пользователем, при повторном разборе сохраняются.
+
+    Returns:
+        Кандидат после сохранения или None, если его состояние за время сбора
+        поменяли и итог записывать нельзя.
+    """
+    with transaction.atomic():
+        candidate = (
+            Candidate.objects.select_for_update()
+            .filter(pk=candidate_id, status=CandidateStatus.ANALYZING)
+            .first()
+        )
+        if candidate is None:
+            return None
+        if analysis is None:
+            candidate.status = CandidateStatus.ERROR
+            candidate.parse_errors = [
+                error(IssueCode.FOLDER_MISSING, "Папки кандидата нет в Incoming.", candidate.path)
+            ]
+            candidate.save(update_fields=["status", "parse_errors", "updated_at"])
+        else:
+            _save(candidate, analysis)
+    return candidate
 
 
 # --- файлы, кодировка, треки --------------------------------------------------
@@ -447,7 +497,9 @@ def _album_variants(analysis: _Analysis) -> None:
         album_title = _without_disc(sheet.title)
         _title_variant(analysis, ProposalField.ALBUM, ProposalSource.CUE, album_title, confidence)
         analysis.add(ProposalField.YEAR, ProposalSource.CUE, _year(sheet.date), confidence)
-        analysis.add(ProposalField.GENRE, ProposalSource.CUE, _genre(sheet.genre), confidence)
+        analysis.add(
+            ProposalField.GENRE, ProposalSource.CUE, analysis.genre(sheet.genre), confidence
+        )
 
     # Имя папки.
     if folder:
@@ -519,7 +571,9 @@ def _track_variants(analysis: _Analysis) -> None:
             elif field_name == ProposalField.TRACK_ARTIST:
                 _artist_variant(analysis, field_name, ProposalSource.TAG, value, confidence, index)
             else:
-                analysis.add(field_name, ProposalSource.TAG, _genre(value), confidence, track=index)
+                analysis.add(
+                    field_name, ProposalSource.TAG, analysis.genre(value), confidence, track=index
+                )
         name = parse_file_name(PurePosixPath(f.path).stem)
         _title_variant(
             analysis,
@@ -537,6 +591,66 @@ def _track_variants(analysis: _Analysis) -> None:
             name.confidence,
             index,
         )
+
+
+def _musicbrainz_variants(analysis: _Analysis) -> None:
+    """Издания из MusicBrainz и варианты по отмеченному.
+
+    Ищем по лучшим локальным вариантам исполнителя и альбома. Недоступность
+    MusicBrainz разбор не останавливает: кандидат разбирается по файлам.
+    """
+    if not settings.MUSICBRAINZ_ENABLED or has_errors(analysis.issues) or not analysis.tracks:
+        return
+    try:
+        lookup = look_up(
+            _best_value(analysis, ProposalField.ARTIST),
+            _best_value(analysis, ProposalField.ALBUM),
+            _best_value(analysis, ProposalField.CATALOG_NUMBER),
+            len(analysis.tracks),
+        )
+    except MusicBrainzError as e:
+        analysis.issues.append(
+            warning(
+                IssueCode.MUSICBRAINZ_UNAVAILABLE,
+                f"{e} Варианты из MusicBrainz не добавлены — разберите заново позже.",
+                analysis.album.path,
+            )
+        )
+        return
+
+    analysis.releases = [asdict(release) for release in lookup.releases]
+    marking = lookup.marking
+    if marking.mismatch is not None:
+        analysis.issues.append(
+            warning(
+                IssueCode.CATALOG_NUMBER_MISMATCH,
+                f"Каталожный номер «{marking.mismatch.catalog_number}» указывает на издание "
+                f"с другим числом треков ({marking.mismatch.track_count} вместо "
+                f"{len(analysis.tracks)}) — возможно, номер взят от другого издания.",
+                analysis.album.path,
+            )
+        )
+    if marking.release is None or lookup.details is None:
+        return
+    analysis.release_id = marking.release.id
+    source, confidence = ProposalSource.MUSICBRAINZ, marking.confidence
+    # Написание MusicBrainz и есть эталонное: стиль регистра к нему не применяется.
+    values, titles = release_values(lookup.details, len(analysis.tracks))
+    for field_name, value in values.items():
+        if field_name == ProposalField.GENRE:
+            value = analysis.genre(value)
+        # Издание, угаданное по числу треков, могло быть чужим: его год, страну
+        # и лейбл показываем, но не отмечаем.
+        selectable = lookup.exact or field_name not in EDITION_FIELDS
+        analysis.add(field_name, source, value, confidence, selectable=selectable)
+    for index, title in enumerate(titles):
+        analysis.add(ProposalField.TRACK_TITLE, source, title, confidence, track=index)
+
+
+def _best_value(analysis: _Analysis, field_name: str) -> str:
+    """Лучший локальный вариант поля альбома — для поискового запроса."""
+    found = [v for v in analysis.variants if v.field == field_name and v.track is None]
+    return max(found, key=_rank).value if found else ""
 
 
 def _tag_variant(
@@ -558,7 +672,7 @@ def _tag_variant(
     elif field_name == ProposalField.ALBUM:
         _title_variant(analysis, field_name, ProposalSource.TAG, _without_disc(value), confidence)
     elif field_name == ProposalField.GENRE:
-        analysis.add(field_name, ProposalSource.TAG, _genre(value), confidence)
+        analysis.add(field_name, ProposalSource.TAG, analysis.genre(value), confidence)
     else:
         analysis.add(field_name, ProposalSource.TAG, value, confidence)
 
@@ -593,7 +707,7 @@ def _title_variant(
 # --- сохранение ------------------------------------------------------------------
 
 
-def _save(candidate: Candidate, analysis: _Analysis, quality: str) -> None:
+def _save(candidate: Candidate, analysis: _Analysis) -> None:
     candidate.tracks.all().delete()
     candidate.proposals.filter(track__isnull=True).exclude(source=ProposalSource.USER).delete()
     user_fields = set(
@@ -637,7 +751,9 @@ def _save(candidate: Candidate, analysis: _Analysis, quality: str) -> None:
     album = best.get((ProposalField.ALBUM, None))
     candidate.detected_artist = artist.original if artist else ""
     candidate.detected_album = album.original if album else ""
-    candidate.quality = quality
+    candidate.quality = analysis.quality
+    candidate.musicbrainz_releases = analysis.releases
+    candidate.musicbrainz_release_id = analysis.release_id
     candidate.fingerprint = analysis.album.fingerprint
     candidate.parse_errors = analysis.issues
     has_error = has_errors(analysis.issues)
@@ -656,7 +772,9 @@ def _select(variants: list[_Variant]) -> list[_Variant]:
         for v in group:
             bonus = AGREEMENT_BONUS * (counts[v.value.casefold()] - 1)
             v.confidence = min(MAX_CONFIDENCE, v.confidence + bonus)
-        selected.append(max(group, key=_rank))
+        allowed = [v for v in group if v.selectable]
+        if allowed:
+            selected.append(max(allowed, key=_rank))
     return selected
 
 
@@ -775,16 +893,17 @@ def _country_code(text: str) -> str:
     return COUNTRIES.get(value.casefold(), "")
 
 
-def _genre(text: str) -> str:
-    """Жанр в написании, которое уже есть в коллекции: «rock» → «Rock»."""
-    value = text.strip()
-    if not value:
-        return ""
-    known = Album.objects.filter(genre__iexact=value).values_list("genre", flat=True).first()
-    known = (
-        known or Track.objects.filter(genre__iexact=value).values_list("genre", flat=True).first()
-    )
-    return known or value
+def _known_genres() -> dict[str, str]:
+    """Жанры коллекции: написание без учёта регистра → как оно уже записано.
+
+    При двух написаниях одного жанра берётся написание альбомов: по нему
+    работает фильтр медиатеки.
+    """
+    genres: dict[str, str] = {}
+    for model in (Track, Album):
+        names = model.objects.exclude(genre="").values_list("genre", flat=True).distinct()
+        genres.update({name.casefold(): name for name in sorted(names)})
+    return genres
 
 
 def _kind(audio: AudioFile) -> str:

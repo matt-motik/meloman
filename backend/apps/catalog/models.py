@@ -1,4 +1,4 @@
-from typing import Self
+from typing import Any, Self
 
 from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex, OpClass
@@ -6,6 +6,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
 
+from apps.catalog.keys import artist_key
 from apps.core.models import TimeStampedModel
 
 
@@ -112,6 +113,13 @@ class Artist(TimeStampedModel):
     """
 
     name = models.CharField("имя", max_length=255)
+    name_key = models.CharField(
+        "ключ имени",
+        max_length=255,
+        editable=False,
+        db_index=True,
+        help_text="Имя для поиска в словаре: «The Beatles» → «beatles».",
+    )
     disambiguation = models.CharField("уточнение", max_length=255, blank=True)
     sort_name = models.CharField(
         "имя для сортировки",
@@ -141,6 +149,11 @@ class Artist(TimeStampedModel):
             return f"{self.name} ({self.disambiguation})"
         return self.name
 
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Сохраняет исполнителя, пересчитывая ключ имени."""
+        _update_name_key(self, kwargs)
+        super().save(*args, **kwargs)
+
 
 class ArtistAlias(models.Model):
     """Другое написание имени исполнителя, которое разбор сразу узнаёт."""
@@ -149,6 +162,13 @@ class ArtistAlias(models.Model):
         Artist, verbose_name="исполнитель", on_delete=models.CASCADE, related_name="aliases"
     )
     name = models.CharField("вариант написания", max_length=255)
+    name_key = models.CharField(
+        "ключ имени",
+        max_length=255,
+        editable=False,
+        db_index=True,
+        help_text="Вариант написания для поиска в словаре.",
+    )
     created_at = models.DateTimeField("создан", auto_now_add=True)
 
     class Meta:
@@ -162,6 +182,19 @@ class ArtistAlias(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Сохраняет псевдоним, пересчитывая ключ имени."""
+        _update_name_key(self, kwargs)
+        super().save(*args, **kwargs)
+
+
+def _update_name_key(instance: Artist | ArtistAlias, save_kwargs: dict[str, Any]) -> None:
+    # Ключ следует за именем и в частичном сохранении: save(update_fields=["name"]).
+    instance.name_key = artist_key(instance.name)
+    update_fields = save_kwargs.get("update_fields")
+    if update_fields is not None and "name" in update_fields:
+        save_kwargs["update_fields"] = {*update_fields, "name_key"}
 
 
 class Album(TimeStampedModel):

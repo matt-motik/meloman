@@ -149,6 +149,8 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
+MUSICBRAINZ_ENABLED = env.bool("MUSICBRAINZ_ENABLED", default=True)
+MUSICBRAINZ_URL = env.str("MUSICBRAINZ_URL", default="https://musicbrainz.org/ws/2/")
 MUSICBRAINZ_CONTACT = env.str(
     "MUSICBRAINZ_CONTACT", default="https://github.com/matt-motik/meloman"
 )

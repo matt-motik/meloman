@@ -13,14 +13,12 @@ from django.contrib.postgres.search import TrigramSimilarity
 from django.db.models import Count, Q
 from django.db.models.functions import Lower
 
+from apps.catalog.keys import artist_key
 from apps.catalog.models import Artist, ArtistAlias
 from apps.core.models import CaseStyle
 
 SIMILARITY_THRESHOLD = 0.4
 
-_FEATURING = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s+.*$", re.IGNORECASE)
-_AMPERSAND = re.compile(r"\s*&\s*")
-_LEADING_THE = re.compile(r"^the\s+")
 # Римские цифры: «MCMXC», «II», «IV» — в названиях их не переписывают в «Ii».
 _ROMAN = re.compile(r"^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$")
 # Точка или косая черта внутри слова: «a.D.», «E.S.T.», «MD.45», «AC/DC».
@@ -52,21 +50,6 @@ class SimilarArtist:
     similarity: float
 
 
-def artist_key(name: str) -> str:
-    """Ключ для сравнения имён: «The Beatles» и «BEATLES» → «beatles».
-
-    Args:
-        name: Имя исполнителя как есть.
-
-    Returns:
-        Ключ: без регистра, лишних пробелов, ведущего «The» и «feat. …».
-    """
-    key = _FEATURING.sub("", name).casefold()
-    key = _AMPERSAND.sub(" and ", key)
-    key = " ".join(key.split())
-    return _LEADING_THE.sub("", key)
-
-
 def find_in_dictionary(name: str) -> DictionaryMatch:
     """Ищет эталон исполнителя по ключу имени среди эталонов и псевдонимов.
 
@@ -79,14 +62,12 @@ def find_in_dictionary(name: str) -> DictionaryMatch:
     key = artist_key(name)
     if not key:
         return DictionaryMatch()
-    found: dict[int, Artist] = {}
-    for artist in Artist.objects.active():
-        if artist_key(artist.name) == key:
-            found[artist.pk] = artist
-    aliases = ArtistAlias.objects.filter(artist__deleted_at__isnull=True).select_related("artist")
+    found = {artist.pk: artist for artist in Artist.objects.active().filter(name_key=key)}
+    aliases = ArtistAlias.objects.filter(
+        name_key=key, artist__deleted_at__isnull=True
+    ).select_related("artist")
     for alias in aliases:
-        if artist_key(alias.name) == key:
-            found[alias.artist.pk] = alias.artist
+        found.setdefault(alias.artist.pk, alias.artist)
     if len(found) == 1:
         return DictionaryMatch(artist=next(iter(found.values())))
     if found:

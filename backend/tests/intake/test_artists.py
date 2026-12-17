@@ -74,6 +74,14 @@ class TestDictionary:
     def test_empty_name(self):
         assert find_in_dictionary("  ").artist is None
 
+    def test_two_queries_whatever_dictionary_size(self, django_assert_num_queries):
+        ArtistFactory.create_batch(30)
+        ArtistAliasFactory.create_batch(30)
+
+        # Поиск идёт по хранимому ключу: эталоны и псевдонимы — по запросу на каждых.
+        with django_assert_num_queries(2):
+            find_in_dictionary("The Beatles")
+
 
 @pytest.mark.django_db
 class TestSimilarArtists:

@@ -6,6 +6,7 @@ from apps.catalog.models import Album, Artist, ArtistAlias, Track, TrackArtist
 class ArtistAliasInline(admin.TabularInline):
     model = ArtistAlias
     extra = 0
+    readonly_fields = ("name_key",)
 
 
 @admin.register(Artist)
@@ -13,7 +14,7 @@ class ArtistAdmin(admin.ModelAdmin):
     list_display = ("name", "disambiguation", "sort_name", "deleted_at")
     list_filter = (("deleted_at", admin.EmptyFieldListFilter),)
     search_fields = ("name", "sort_name", "aliases__name")
-    readonly_fields = ("created_at", "updated_at")
+    readonly_fields = ("name_key", "created_at", "updated_at")
     inlines = (ArtistAliasInline,)
 
 
@@ -23,6 +24,7 @@ class ArtistAliasAdmin(admin.ModelAdmin):
     list_select_related = ("artist",)
     search_fields = ("name", "artist__name")
     autocomplete_fields = ("artist",)
+    readonly_fields = ("name_key",)
 
 
 class TrackInline(admin.TabularInline):

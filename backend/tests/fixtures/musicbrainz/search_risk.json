@@ -1,0 +1,185 @@
+{
+ "count": 5,
+ "releases": [
+  {
+   "id": "84d9cf53-5dd7-4fb5-8987-f587f8391766",
+   "score": 100,
+   "title": "Risk",
+   "artist-credit": [
+    {
+     "name": "Megadeth",
+     "joinphrase": "",
+     "artist": {
+      "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+      "name": "Megadeth",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "49e5d092-0e76-3d60-a994-160a50bd2b7e"
+   },
+   "date": "1999",
+   "country": "US",
+   "label-info": [
+    {
+     "catalog-number": "CDP 7243 4 99134 2 4-V",
+     "label": {
+      "name": "Capitol Records"
+     }
+    }
+   ],
+   "track-count": 12,
+   "media": [
+    {
+     "format": "Copy Control CD",
+     "track-count": 12
+    }
+   ]
+  },
+  {
+   "id": "e3097213-3666-4825-8b72-33aba93bc37c",
+   "score": 100,
+   "title": "Risk",
+   "artist-credit": [
+    {
+     "name": "Megadeth",
+     "joinphrase": "",
+     "artist": {
+      "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+      "name": "Megadeth",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "49e5d092-0e76-3d60-a994-160a50bd2b7e"
+   },
+   "date": "1999",
+   "country": "GB",
+   "label-info": [
+    {
+     "catalog-number": "CDLRL 014",
+     "label": {
+      "name": "Capitol Records"
+     }
+    }
+   ],
+   "track-count": 12,
+   "media": [
+    {
+     "format": "Copy Control CD",
+     "track-count": 12
+    }
+   ]
+  },
+  {
+   "id": "36956f9a-0d2d-3d00-83e5-e522996edefe",
+   "score": 100,
+   "title": "Risk",
+   "artist-credit": [
+    {
+     "name": "Megadeth",
+     "joinphrase": "",
+     "artist": {
+      "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+      "name": "Megadeth",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "49e5d092-0e76-3d60-a994-160a50bd2b7e"
+   },
+   "date": "2004-08-09",
+   "country": "XE",
+   "label-info": [
+    {
+     "catalog-number": "7243-5-79878-20",
+     "label": {
+      "name": "Capitol Records"
+     }
+    }
+   ],
+   "track-count": 15,
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 15
+    }
+   ]
+  },
+  {
+   "id": "45cba95d-bdbc-4322-b373-a30a257842fa",
+   "score": 100,
+   "title": "Risk",
+   "artist-credit": [
+    {
+     "name": "Megadeth",
+     "joinphrase": "",
+     "artist": {
+      "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+      "name": "Megadeth",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "49e5d092-0e76-3d60-a994-160a50bd2b7e"
+   },
+   "date": "1999-08-31",
+   "country": "CA",
+   "label-info": [
+    {
+     "catalog-number": "7243 4 99134 0 0",
+     "label": {
+      "name": "Capitol Records"
+     }
+    }
+   ],
+   "track-count": 12,
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 12
+    }
+   ]
+  },
+  {
+   "id": "c53edddf-5a43-3aa3-bf21-a583a31309f6",
+   "score": 100,
+   "title": "Risk",
+   "artist-credit": [
+    {
+     "name": "Megadeth",
+     "joinphrase": "",
+     "artist": {
+      "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+      "name": "Megadeth",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "49e5d092-0e76-3d60-a994-160a50bd2b7e"
+   },
+   "date": "2004-08-25",
+   "country": "JP",
+   "label-info": [
+    {
+     "catalog-number": "TOCP-67447",
+     "label": {
+      "name": "東芝EMI 株式会社"
+     }
+    }
+   ],
+   "track-count": 15,
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 15
+    }
+   ]
+  }
+ ]
+}

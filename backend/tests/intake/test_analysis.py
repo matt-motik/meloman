@@ -2,6 +2,8 @@ from datetime import timedelta
 
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.audit.models import JournalAction, JournalEntry
@@ -384,6 +386,30 @@ class TestAlbumVariants:
         assert selected(run("B"), ProposalField.GENRE)[0] == "Folk-Rock"
         assert selected(run("C"), ProposalField.GENRE)[0] == "Synthwave"
 
+    def test_album_spelling_of_genre_wins(self, incoming):
+        TrackFactory.create(genre="heavy metal")
+        AlbumFactory.create(genre="Heavy Metal")
+        flac(incoming, "A/01.flac", GENRE="HEAVY METAL")
+
+        assert selected(run("A"), ProposalField.GENRE)[0] == "Heavy Metal"
+
+    def test_queries_do_not_grow_with_tracks(self, incoming):
+        AlbumFactory.create(genre="Rock")
+        for number in range(1, 3):
+            flac(incoming, f"Short/{number:02}.flac", ARTIST="Queen", GENRE="rock")
+        for number in range(1, 13):
+            flac(incoming, f"Long/{number:02}.flac", ARTIST="Queen", GENRE="rock")
+
+        ServiceSettings.load()  # настройки кэшируются — чтобы не считать их чтение
+        counts = []
+        for path in ("Short", "Long"):
+            with CaptureQueriesContext(connection) as queries:
+                analysis._collect(path)
+            counts.append(len(queries))
+
+        # Жанры коллекции читаются один раз на разбор, а не на каждый трек.
+        assert counts[0] == counts[1]
+
     def test_case_style_for_new_artist_and_broken_title(self, incoming):
         flac(incoming, "Magic/01.flac", ARTIST="QUEEN", ALBUM="A KIND OF MAGIC")
 
@@ -480,9 +506,11 @@ class TestRunAnalysis:
 
         assert analysis.run_analysis(candidate.pk) is False
 
-    def test_failure_counted(self, incoming, mocker):
-        mocker.patch.object(analysis, "analyze", side_effect=RuntimeError("сбой"))
-        candidate = CandidateFactory.create(status=CandidateStatus.NEW)
+    @pytest.mark.parametrize("phase", ["_collect", "_save"])
+    def test_failure_counted(self, incoming, mocker, phase):
+        flac(incoming, "Help!/01.flac", ALBUM="Help!")
+        mocker.patch.object(analysis, phase, side_effect=RuntimeError("сбой"))
+        candidate = CandidateFactory.create(path="Help!", status=CandidateStatus.NEW)
 
         analysis.run_analysis(candidate.pk)
 
@@ -490,16 +518,66 @@ class TestRunAnalysis:
         assert candidate.status == CandidateStatus.ERROR
         assert candidate.analysis_attempts == 1
         assert codes(candidate) == [IssueCode.ANALYSIS_FAILED]
+        assert not candidate.tracks.exists()
         assert JournalEntry.objects.filter(action=JournalAction.CANDIDATE_PARSE_FAILED).exists()
 
     def test_time_limit(self, incoming, mocker):
-        mocker.patch.object(analysis, "analyze", side_effect=SoftTimeLimitExceeded())
+        mocker.patch.object(analysis, "_collect", side_effect=SoftTimeLimitExceeded())
         candidate = CandidateFactory.create(status=CandidateStatus.NEW)
 
         analysis.run_analysis(candidate.pk)
 
         candidate.refresh_from_db()
         assert codes(candidate) == [IssueCode.ANALYSIS_INTERRUPTED]
+
+    def test_changed_during_collection_not_overwritten(self, incoming, mocker):
+        flac(incoming, "Help!/01.flac", ALBUM="Help!")
+        candidate = CandidateFactory.create(path="Help!", status=CandidateStatus.NEW)
+        collect = analysis._collect
+
+        def collect_while_rejected(path):
+            result = collect(path)
+            # Пока шёл сбор, кандидата отклонили.
+            Candidate.objects.filter(pk=candidate.pk).update(status=CandidateStatus.REJECTED)
+            return result
+
+        mocker.patch.object(analysis, "_collect", collect_while_rejected)
+
+        assert analysis.run_analysis(candidate.pk) is True
+
+        candidate.refresh_from_db()
+        assert candidate.status == CandidateStatus.REJECTED
+        assert not candidate.tracks.exists()
+        assert not candidate.proposals.exists()
+        assert not JournalEntry.objects.filter(
+            action__in=[JournalAction.CANDIDATE_PARSED, JournalAction.CANDIDATE_PARSE_FAILED]
+        ).exists()
+
+    def test_collection_runs_outside_transaction(self, incoming, mocker):
+        # Внутри transaction.atomic() Django открывает точку сохранения: тест сам
+        # обёрнут в транзакцию, поэтому считаем именно точки сохранения.
+        flac(incoming, "Help!/01.flac", ALBUM="Help!")
+        candidate = CandidateFactory.create(path="Help!", status=CandidateStatus.NEW)
+        outside = len(connection.savepoint_ids)
+        depth = {}
+        read_files = analysis._read_files
+
+        def read_files_measured(*args):
+            depth["collect"] = len(connection.savepoint_ids)
+            return read_files(*args)
+
+        save = analysis._save
+
+        def save_measured(*args):
+            depth["save"] = len(connection.savepoint_ids)
+            return save(*args)
+
+        mocker.patch.object(analysis, "_read_files", read_files_measured)
+        mocker.patch.object(analysis, "_save", save_measured)
+
+        analysis.run_analysis(candidate.pk)
+
+        assert depth == {"collect": outside, "save": outside + 1}
 
 
 class TestResetStuck:
