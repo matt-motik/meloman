@@ -1,4 +1,4 @@
-"""Фоновые задачи приёмки: сканирование Incoming по запросу и по расписанию."""
+"""Фоновые задачи приёмки: сканирование Incoming и разбор кандидатов."""
 
 import logging
 from collections.abc import Iterator
@@ -10,10 +10,15 @@ from django.core.cache import cache
 from django.utils import timezone
 
 from apps.core.models import ServiceSettings
+from apps.intake.analysis import reset_stuck, run_analysis
+from apps.intake.models import Candidate, CandidateStatus
 from apps.intake.scanner import scan
 from apps.users.models import User
 
 logger = logging.getLogger(__name__)
+
+# Разбор одного альбома — секунды; пять минут значат, что он завис.
+ANALYSIS_TIME_LIMIT = 5 * 60
 
 SCAN_LOCK_KEY = "intake:scan:lock"
 LAST_SCAN_KEY = "intake:scan:last_started"
@@ -54,6 +59,22 @@ def scan_incoming(user_id: int | None = None) -> None:
         user = User.objects.filter(pk=user_id).first() if user_id else None
         summary = scan(user)
         logger.info(summary.message() if summary else "Сканирование не выполнено")
+    queue_analysis()
+
+
+def queue_analysis() -> None:
+    """Ставит в очередь разбор всех кандидатов, которые его ждут."""
+    reset_stuck()
+    waiting = Candidate.objects.filter(status=CandidateStatus.NEW).values_list("pk", flat=True)
+    for candidate_id in waiting:
+        analyze_candidate.delay(candidate_id)
+
+
+# Без автоповторов: упавший разбор повторит человек или изменение папки.
+@shared_task(soft_time_limit=ANALYSIS_TIME_LIMIT, time_limit=ANALYSIS_TIME_LIMIT + 60)
+def analyze_candidate(candidate_id: int) -> None:
+    """Разбирает одного кандидата."""
+    run_analysis(candidate_id)
 
 
 @shared_task

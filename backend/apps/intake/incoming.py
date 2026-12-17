@@ -137,6 +137,29 @@ def walk(root: Path) -> tuple[list[AlbumFolder], list[WalkProblem]]:
     return sorted(_glue_sibling_discs(albums), key=lambda a: a.path), problems
 
 
+def find_album(root: Path, path: str) -> AlbumFolder | None:
+    """Находит заново одну папку альбома — для разбора кандидата.
+
+    Читается не вся Incoming, а только родительская папка кандидата: этого
+    хватает, чтобы собрать и соседние папки дисков.
+
+    Args:
+        root: Папка Incoming.
+        path: Путь кандидата относительно Incoming.
+
+    Returns:
+        Папка альбома или None, если её больше нет.
+    """
+    parent = PurePosixPath(path).parent.as_posix() if path else "."
+    if parent == ".":
+        albums, _ = walk(root)
+    else:
+        albums = []
+        _collect(_read_dir(root / parent, parent, []), albums)
+        albums = _glue_sibling_discs(albums)
+    return next((album for album in albums if album.path == path), None)
+
+
 def _read_dir(path: Path, rel: str, problems: list[WalkProblem]) -> _Dir:
     files: list[FileStat] = []
     dirs: list[_Dir] = []

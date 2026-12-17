@@ -1,0 +1,804 @@
+"""Разбор кандидата: файлы, теги, CUE, имена и предложения по каждому полю.
+
+Разбор ничего не решает за человека. По каждому полю он собирает варианты из
+всех источников — тегов, CUE, имени папки и файла, словаря исполнителей — с
+достоверностью и отмечает самый надёжный. Принимающий видит все и выбирает.
+
+Порядок разбора:
+
+1. Найти папку кандидата заново и прочитать аудиофайлы.
+2. Определить кодировку тегов по всему альбому и исправить «кракозябры».
+3. Собрать треки: по одному на файл или на трек CUE.
+4. Собрать варианты полей альбома и треков, посчитать достоверность.
+5. Сохранить треки, предложения и итог.
+"""
+
+import logging
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import timedelta
+from pathlib import Path, PurePosixPath
+
+from celery.exceptions import SoftTimeLimitExceeded
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
+
+from apps.audio.cue import CueError, CueSheet, TrackSpan, choose_cue, track_spans
+from apps.audio.encoding import detect_mojibake, fix
+from apps.audio.names import (
+    COUNTRIES,
+    FOLDER_CONFIDENCE,
+    ArtistFolderName,
+    FolderName,
+    QualityMarker,
+    parse_artist_folder,
+    parse_file_name,
+    parse_folder_name,
+)
+from apps.audio.tags import AudioFile, AudioReadError, read_audio, split_number
+from apps.audit.journal import record
+from apps.audit.models import JournalAction
+from apps.catalog.models import DSD_FORMATS, Album, AudioFormat, Track, quality_label
+from apps.core.models import ServiceSettings
+from apps.intake.artists import artist_key, find_in_dictionary, style_artist, style_title
+from apps.intake.incoming import DISC_SIBLING_RE, AlbumFolder, find_album
+from apps.intake.issues import Issue, IssueCode, IssueLevel, error, has_errors, warning
+from apps.intake.models import (
+    Candidate,
+    CandidateStatus,
+    CandidateTrack,
+    Proposal,
+    ProposalField,
+    ProposalSource,
+)
+
+logger = logging.getLogger(__name__)
+
+DICTIONARY_CONFIDENCE = 95
+CUE_CONFIDENCE = 85
+TAG_CONFIDENCE = 80
+# Текст, который пришлось перекодировать, мог исправиться не до конца.
+ENCODING_PENALTY = 10
+AGREEMENT_BONUS = 5
+MAX_CONFIDENCE = 99
+# При равной достоверности отмечается более надёжный источник.
+SOURCE_PRIORITY = [
+    ProposalSource.USER,
+    ProposalSource.DICTIONARY,
+    ProposalSource.MUSICBRAINZ,
+    ProposalSource.CUE,
+    ProposalSource.TAG,
+    ProposalSource.FOLDER,
+    ProposalSource.FILENAME,
+]
+
+# После стольких неудачных разборов подряд кандидат ждёт изменения папки.
+MAX_ATTEMPTS = 2
+# Разбор дольше этого считается оборвавшимся вместе с воркером.
+STUCK_AFTER = timedelta(minutes=10)
+
+_YEAR = re.compile(r"(?:19|20)\d{2}")
+_FORMAT_WORDS = {
+    "flac": {AudioFormat.FLAC},
+    "alac": {AudioFormat.ALAC},
+    "aac": {AudioFormat.AAC},
+    "mp3": {AudioFormat.MP3},
+    "ogg": {AudioFormat.VORBIS},
+    "opus": {AudioFormat.OPUS},
+    "wv": {AudioFormat.WAVPACK},
+    "ape": {AudioFormat.APE},
+    "wav": {AudioFormat.WAV},
+    "aiff": {AudioFormat.AIFF},
+    "dsf": DSD_FORMATS,
+    "dff": DSD_FORMATS,
+    "dsd": DSD_FORMATS,
+    "sacd": DSD_FORMATS,
+}
+
+
+@dataclass
+class _File:
+    """Прочитанный аудиофайл и его теги после исправления кодировки."""
+
+    path: str
+    audio: AudioFile
+    tags: dict[str, list[str]] = field(default_factory=dict)
+    fixed: set[str] = field(default_factory=set)
+
+    def tag(self, key: str) -> str:
+        values = self.tags.get(key)
+        return values[0] if values else ""
+
+    def raw(self, key: str) -> str:
+        return self.audio.first(key)
+
+
+@dataclass
+class _Track:
+    """Будущий трек кандидата: целый файл или трек образа с CUE."""
+
+    file: _File
+    disc: int
+    number: int | None
+    span: TrackSpan | None = None
+    cue_guessed: bool = False
+
+
+@dataclass
+class _Variant:
+    """Вариант значения поля от одного источника."""
+
+    field: str
+    source: str
+    value: str
+    original: str
+    confidence: int
+    track: int | None = None
+
+
+@dataclass
+class _Analysis:
+    """Всё, что разбор узнал о кандидате, до сохранения."""
+
+    album: AlbumFolder
+    style: str
+    issues: list[Issue]
+    files: list[_File] = field(default_factory=list)
+    tracks: list[_Track] = field(default_factory=list)
+    sheets: list[tuple[CueSheet, bool]] = field(default_factory=list)
+    variants: list[_Variant] = field(default_factory=list)
+    current: dict[tuple[str, int | None], str] = field(default_factory=dict)
+    known_keys: set[str] = field(default_factory=set)
+
+    def add(
+        self,
+        field_name: str,
+        source: str,
+        value: str,
+        confidence: int,
+        *,
+        track: int | None = None,
+        original: str = "",
+    ) -> None:
+        value = value.strip()
+        if value:
+            self.variants.append(
+                _Variant(field_name, source, value, original or value, confidence, track)
+            )
+
+
+def run_analysis(candidate_id: int) -> bool:
+    """Разбирает кандидата, если он ждёт разбора, и пишет итог в журнал.
+
+    Переход в «анализ» — условным обновлением: два воркера не разберут одного
+    кандидата дважды. Исключение не роняет задачу: кандидат получает «ошибку
+    разбора» и счётчик неудач.
+
+    Args:
+        candidate_id: ID кандидата.
+
+    Returns:
+        Был ли разбор (False, если кандидат уже не в статусе «новый»).
+    """
+    started = Candidate.objects.filter(pk=candidate_id, status=CandidateStatus.NEW).update(
+        status=CandidateStatus.ANALYZING, updated_at=timezone.now()
+    )
+    if not started:
+        return False
+    candidate = Candidate.objects.get(pk=candidate_id)
+    try:
+        with transaction.atomic():
+            analyze(candidate)
+    except Exception as e:
+        logger.exception("Разбор кандидата %s прерван", candidate_id)
+        _fail(candidate_id, interrupted=isinstance(e, SoftTimeLimitExceeded))
+        return True
+
+    if candidate.status == CandidateStatus.ERROR:
+        first = next(i for i in candidate.parse_errors if i["level"] == IssueLevel.ERROR)
+        record(JournalAction.CANDIDATE_PARSE_FAILED, target=candidate, message=first["message"])
+    else:
+        warnings = sum(i["level"] == IssueLevel.WARNING for i in candidate.parse_errors)
+        record(
+            JournalAction.CANDIDATE_PARSED,
+            target=candidate,
+            message=f"Разобран: достоверность {candidate.confidence} %, предупреждений {warnings}.",
+        )
+    return True
+
+
+def reset_stuck() -> None:
+    """Возвращает в очередь кандидатов, чей разбор оборвался вместе с воркером.
+
+    Если разбор обрывается раз за разом, кандидат получает ошибку и больше
+    сам не разбирается — пока папка не изменится или его не разберут вручную.
+    """
+    stuck = Candidate.objects.filter(
+        status=CandidateStatus.ANALYZING, updated_at__lt=timezone.now() - STUCK_AFTER
+    )
+    for candidate in stuck:
+        candidate.analysis_attempts += 1
+        if candidate.analysis_attempts >= MAX_ATTEMPTS:
+            candidate.status = CandidateStatus.ERROR
+            candidate.parse_errors = [_interrupted(candidate.path)]
+        else:
+            candidate.status = CandidateStatus.NEW
+        candidate.save(update_fields=["analysis_attempts", "status", "parse_errors", "updated_at"])
+
+
+def analyze(candidate: Candidate) -> None:
+    """Разбирает кандидата: пересоздаёт треки и предложения, ставит итог.
+
+    Предложения, введённые пользователем, при повторном разборе сохраняются.
+
+    Args:
+        candidate: Кандидат; после разбора — в статусе «готов» или «ошибка».
+    """
+    service = ServiceSettings.load()
+    root = Path(service.incoming_path)
+    album = find_album(root, candidate.path)
+    if album is None:
+        candidate.status = CandidateStatus.ERROR
+        candidate.parse_errors = [
+            error(IssueCode.FOLDER_MISSING, "Папки кандидата нет в Incoming.", candidate.path)
+        ]
+        candidate.save(update_fields=["status", "parse_errors", "updated_at"])
+        return
+
+    analysis = _Analysis(album, service.case_style, list(album.issues))
+    _read_files(root, analysis)
+    _fix_encoding(analysis)
+    _build_tracks(root, analysis)
+    if not analysis.tracks:
+        analysis.issues.append(
+            error(IssueCode.NO_AUDIO, "Ни один аудиофайл не удалось прочитать.", album.path)
+        )
+    _check_mixed_albums(analysis)
+    quality = _quality(analysis)
+    _album_variants(analysis)
+    _track_variants(analysis)
+    _save(candidate, analysis, quality)
+
+
+# --- файлы, кодировка, треки --------------------------------------------------
+
+
+def _read_files(root: Path, analysis: _Analysis) -> None:
+    for path in analysis.album.audio:
+        try:
+            audio = read_audio(root / path)
+        except AudioReadError as e:
+            analysis.issues.append(error(IssueCode.UNREADABLE_FILE, str(e), path))
+            continue
+        analysis.files.append(_File(path, audio, dict(audio.tags)))
+
+
+def _fix_encoding(analysis: _Analysis) -> None:
+    """Исправляет кодировку тегов, определённую один раз по всему альбому."""
+    strings = [v for f in analysis.files for values in f.audio.tags.values() for v in values]
+    encoding = detect_mojibake(strings)
+    if encoding is None:
+        return
+    for f in analysis.files:
+        for key, values in f.audio.tags.items():
+            fixed = [fix(value, encoding) for value in values]
+            if fixed != values:
+                f.tags[key] = fixed
+                f.fixed.add(key)
+    analysis.issues.append(
+        warning(
+            IssueCode.ENCODING_FIXED,
+            f"Теги были записаны в кодировке {encoding} — исправлено.",
+            analysis.album.path,
+        )
+    )
+
+
+def _build_tracks(root: Path, analysis: _Analysis) -> None:
+    by_path = {f.path: f for f in analysis.files}
+    album = analysis.album
+    for folder in album.folders:
+        folder_audio = [p for p in album.audio if _folder_of(p) == folder]
+        names = [PurePosixPath(p).name for p in folder_audio]
+        cue_paths = [
+            root / f.path
+            for f in album.files
+            if _folder_of(f.path) == folder and f.path.lower().endswith((".cue", ".cue~"))
+        ]
+        covered: set[str] = set()
+        if cue_paths:
+            covered = _cue_tracks(analysis, folder, names, cue_paths, by_path)
+        for path in folder_audio:
+            f = by_path.get(path)
+            if f is None or PurePosixPath(path).name in covered:
+                continue
+            name = parse_file_name(PurePosixPath(path).stem)
+            number = split_number(f.tag("tracknumber"))[0] or name.track
+            disc = album.discs.get(folder) or split_number(f.tag("discnumber"))[0] or name.disc
+            analysis.tracks.append(_Track(f, disc or 1, number))
+    analysis.tracks.sort(key=lambda t: (t.disc, t.number or 999, t.file.path))
+
+
+def _cue_tracks(
+    analysis: _Analysis,
+    folder: str,
+    names: list[str],
+    cue_paths: list[Path],
+    by_path: dict[str, _File],
+) -> set[str]:
+    """Треки образов с CUE в одной папке. Возвращает имена файлов, покрытых CUE."""
+    path_of = {PurePosixPath(p).name: p for p in by_path if _folder_of(p) == folder}
+    choice = choose_cue(cue_paths, names)
+    for message in choice.warnings:
+        analysis.issues.append(warning(IssueCode.CUE_IGNORED, message, folder))
+    for message in choice.errors:
+        analysis.issues.append(error(IssueCode.CUE_ERROR, message, folder))
+    covered: set[str] = set()
+    for cue in choice.chosen:
+        durations = {name: by_path[path].audio.duration_ms for name, path in path_of.items()}
+        try:
+            spans = track_spans(cue.sheet, cue.match, durations)
+        except CueError as e:
+            analysis.issues.append(error(IssueCode.CUE_ERROR, f"CUE «{cue.name}»: {e}", folder))
+            continue
+        guessed = not cue.encoding.startswith("utf")
+        analysis.sheets.append((cue.sheet, guessed))
+        disc = analysis.album.discs.get(folder) or cue.sheet.disc_number or 1
+        for span in spans:
+            f = by_path[path_of[span.audio]]
+            analysis.tracks.append(_Track(f, disc, span.number, span, guessed))
+        covered.update(cue.match.files.values())
+    return covered
+
+
+def _check_mixed_albums(analysis: _Analysis) -> None:
+    """Файлы разных альбомов в одной папке разбирать не берёмся."""
+    titles = {_album_key(f.tag("album")) for f in analysis.files if f.tag("album")}
+    artists = {artist_key(f.tag("albumartist")) for f in analysis.files if f.tag("albumartist")}
+    if len(titles) > 1 or len(artists) > 1:
+        analysis.issues.append(
+            error(
+                IssueCode.MIXED_ALBUMS,
+                "В папке файлы разных альбомов — разложите их по папкам альбомов.",
+                analysis.album.path,
+            )
+        )
+
+
+def _quality(analysis: _Analysis) -> str:
+    """Качество по файлам; разное качество и неверная пометка в имени — предупреждения."""
+    if not analysis.tracks:
+        return ""
+    # Битрейт у AAC и Opus плавает от трека к треку — сравниваем без него.
+    kinds = Counter(_kind(t.file.audio) for t in analysis.tracks)
+    kind = kinds.most_common(1)[0][0]
+    if len(kinds) > 1:
+        analysis.issues.append(
+            warning(
+                IssueCode.MIXED_QUALITY,
+                f"Треки разного качества: {', '.join(sorted(kinds))}.",
+                analysis.album.path,
+            )
+        )
+    same = [t.file.audio for t in analysis.tracks if _kind(t.file.audio) == kind]
+    sample = same[0]
+    bitrates = [audio.bitrate for audio in same if audio.bitrate]
+    average = round(sum(bitrates) / len(bitrates)) if bitrates else None
+    quality = quality_label(sample.format, sample.sample_rate, sample.bit_depth, average)
+    for marker in _folder_markers(analysis.album):
+        if not _marker_matches(marker, sample):
+            analysis.issues.append(
+                warning(
+                    IssueCode.QUALITY_MISMATCH,
+                    f"В имени папки «{marker.text}», а файлы — {quality}.",
+                    analysis.album.path,
+                )
+            )
+    return quality
+
+
+# --- варианты полей ------------------------------------------------------------
+
+
+def _album_variants(analysis: _Analysis) -> None:
+    folder = _folder_name(analysis.album)
+    artist_folder = _artist_folder(analysis.album)
+    tag_artist = _album_tag(analysis.files, "albumartist", "artist")
+    cue = analysis.sheets[0] if analysis.sheets else None
+    folder_artist = folder.artist if folder else ""
+    if folder and not folder_artist and artist_folder:
+        folder_artist = artist_folder.name
+
+    _dictionary_variant(analysis, [cue[0].performer if cue else "", tag_artist[0], folder_artist])
+
+    # Теги.
+    _tag_variant(analysis, ProposalField.ARTIST, tag_artist)
+    _tag_variant(analysis, ProposalField.ALBUM, _album_tag(analysis.files, "album"))
+    original_date = _album_tag(analysis.files, "originaldate")
+    date = _album_tag(analysis.files, "date")
+    if original_date[0]:
+        _tag_variant(analysis, ProposalField.YEAR, original_date, year=True)
+        _tag_variant(analysis, ProposalField.RELEASE_YEAR, date, year=True)
+    else:
+        _tag_variant(analysis, ProposalField.YEAR, date, year=True)
+    _tag_variant(
+        analysis,
+        ProposalField.RELEASE_YEAR,
+        _album_tag(analysis.files, "releasedate"),
+        year=True,
+    )
+    _tag_variant(analysis, ProposalField.GENRE, _album_tag(analysis.files, "genre"))
+    _tag_variant(analysis, ProposalField.LABEL, _album_tag(analysis.files, "label"))
+    _tag_variant(
+        analysis, ProposalField.CATALOG_NUMBER, _album_tag(analysis.files, "catalognumber")
+    )
+    country, raw_country, fixed = _album_tag(analysis.files, "releasecountry")
+    _tag_variant(analysis, ProposalField.COUNTRY, (_country_code(country), raw_country, fixed))
+
+    # CUE.
+    if cue:
+        sheet, guessed = cue
+        confidence = CUE_CONFIDENCE - (ENCODING_PENALTY if guessed else 0)
+        _artist_variant(
+            analysis, ProposalField.ARTIST, ProposalSource.CUE, sheet.performer, confidence
+        )
+        album_title = _without_disc(sheet.title)
+        _title_variant(analysis, ProposalField.ALBUM, ProposalSource.CUE, album_title, confidence)
+        analysis.add(ProposalField.YEAR, ProposalSource.CUE, _year(sheet.date), confidence)
+        analysis.add(ProposalField.GENRE, ProposalSource.CUE, _genre(sheet.genre), confidence)
+
+    # Имя папки.
+    if folder:
+        source, confidence = ProposalSource.FOLDER, folder.confidence
+        artist_confidence = confidence if folder.artist else FOLDER_CONFIDENCE
+        _artist_variant(analysis, ProposalField.ARTIST, source, folder_artist, artist_confidence)
+        _title_variant(analysis, ProposalField.ALBUM, source, folder.album, confidence)
+        analysis.add(ProposalField.YEAR, source, str(folder.year or ""), confidence)
+        editions = [folder.edition, artist_folder.edition if artist_folder else ""]
+        analysis.add(ProposalField.EDITION, source, ", ".join(e for e in editions if e), confidence)
+        analysis.add(ProposalField.RELEASE_YEAR, source, str(folder.release_year or ""), confidence)
+        analysis.add(ProposalField.COUNTRY, source, folder.country, confidence)
+        analysis.add(ProposalField.LABEL, source, folder.label, confidence)
+        analysis.add(ProposalField.CATALOG_NUMBER, source, folder.catalog_number, confidence)
+
+
+def _dictionary_variant(analysis: _Analysis, names: list[str]) -> None:
+    """Вариант из словаря: эталон, совпавший по ключу с одним из имён."""
+    found = None
+    for name in filter(None, names):
+        match = find_in_dictionary(name)
+        if match.artist or match.ambiguous:
+            analysis.known_keys.add(artist_key(name))
+        if match.ambiguous:
+            listed = ", ".join(str(a) for a in match.ambiguous)
+            analysis.issues.append(
+                warning(
+                    IssueCode.AMBIGUOUS_ARTIST,
+                    f"В словаре несколько исполнителей «{name}»: {listed} — выберите нужного.",
+                    analysis.album.path,
+                )
+            )
+        if match.artist and found is None:
+            found = match.artist
+    if found is not None:
+        analysis.add(
+            ProposalField.ARTIST, ProposalSource.DICTIONARY, found.name, DICTIONARY_CONFIDENCE
+        )
+
+
+def _track_variants(analysis: _Analysis) -> None:
+    for index, track in enumerate(analysis.tracks):
+        f = track.file
+        if track.span is not None:
+            confidence = CUE_CONFIDENCE - (ENCODING_PENALTY if track.cue_guessed else 0)
+            source = ProposalSource.CUE
+            _title_variant(
+                analysis, ProposalField.TRACK_TITLE, source, track.span.title, confidence, index
+            )
+            _artist_variant(
+                analysis,
+                ProposalField.TRACK_ARTIST,
+                source,
+                track.span.performer,
+                confidence,
+                index,
+            )
+            continue
+        for key, field_name in (
+            ("title", ProposalField.TRACK_TITLE),
+            ("artist", ProposalField.TRACK_ARTIST),
+            ("genre", ProposalField.TRACK_GENRE),
+        ):
+            confidence = TAG_CONFIDENCE - (ENCODING_PENALTY if key in f.fixed else 0)
+            analysis.current[(field_name, index)] = f.raw(key)
+            value = f.tag(key)
+            if field_name == ProposalField.TRACK_TITLE:
+                _title_variant(analysis, field_name, ProposalSource.TAG, value, confidence, index)
+            elif field_name == ProposalField.TRACK_ARTIST:
+                _artist_variant(analysis, field_name, ProposalSource.TAG, value, confidence, index)
+            else:
+                analysis.add(field_name, ProposalSource.TAG, _genre(value), confidence, track=index)
+        name = parse_file_name(PurePosixPath(f.path).stem)
+        _title_variant(
+            analysis,
+            ProposalField.TRACK_TITLE,
+            ProposalSource.FILENAME,
+            name.title,
+            name.confidence,
+            index,
+        )
+        _artist_variant(
+            analysis,
+            ProposalField.TRACK_ARTIST,
+            ProposalSource.FILENAME,
+            name.artist,
+            name.confidence,
+            index,
+        )
+
+
+def _tag_variant(
+    analysis: _Analysis,
+    field_name: str,
+    found: tuple[str, str, bool],
+    *,
+    year: bool = False,
+) -> None:
+    value, raw, fixed = found
+    if not value:
+        return
+    analysis.current.setdefault((field_name, None), raw)
+    confidence = TAG_CONFIDENCE - (ENCODING_PENALTY if fixed else 0)
+    if year:
+        analysis.add(field_name, ProposalSource.TAG, _year(value), confidence)
+    elif field_name == ProposalField.ARTIST:
+        _artist_variant(analysis, field_name, ProposalSource.TAG, value, confidence)
+    elif field_name == ProposalField.ALBUM:
+        _title_variant(analysis, field_name, ProposalSource.TAG, _without_disc(value), confidence)
+    elif field_name == ProposalField.GENRE:
+        analysis.add(field_name, ProposalSource.TAG, _genre(value), confidence)
+    else:
+        analysis.add(field_name, ProposalSource.TAG, value, confidence)
+
+
+def _artist_variant(
+    analysis: _Analysis,
+    field_name: str,
+    source: str,
+    value: str,
+    confidence: int,
+    track: int | None = None,
+) -> None:
+    # Стиль регистра — только для новых исполнителей: у известных есть эталон.
+    styled = (
+        value if artist_key(value) in analysis.known_keys else style_artist(value, analysis.style)
+    )
+    analysis.add(field_name, source, styled, confidence, track=track, original=value)
+
+
+def _title_variant(
+    analysis: _Analysis,
+    field_name: str,
+    source: str,
+    value: str,
+    confidence: int,
+    track: int | None = None,
+) -> None:
+    styled = style_title(value, analysis.style)
+    analysis.add(field_name, source, styled, confidence, track=track, original=value)
+
+
+# --- сохранение ------------------------------------------------------------------
+
+
+def _save(candidate: Candidate, analysis: _Analysis, quality: str) -> None:
+    candidate.tracks.all().delete()
+    candidate.proposals.filter(track__isnull=True).exclude(source=ProposalSource.USER).delete()
+    user_fields = set(
+        candidate.proposals.filter(
+            source=ProposalSource.USER, is_selected=True, track__isnull=True
+        ).values_list("field", flat=True)
+    )
+
+    tracks = CandidateTrack.objects.bulk_create(
+        [_candidate_track(candidate, t) for t in analysis.tracks]
+    )
+    selected = _select(analysis.variants)
+    selected_ids = {id(v) for v in selected}
+    proposals = [
+        Proposal(
+            candidate=candidate,
+            track=tracks[v.track] if v.track is not None else None,
+            field=v.field,
+            current_value=analysis.current.get((v.field, v.track), ""),
+            proposed_value=v.value,
+            source=v.source,
+            confidence=v.confidence,
+            is_selected=id(v) in selected_ids and v.field not in user_fields,
+        )
+        for v in analysis.variants
+    ]
+    Proposal.objects.bulk_create(proposals)
+
+    best = {(v.field, v.track): v for v in selected}
+    # Итоговая достоверность — по самому слабому месту, а не в среднем.
+    required: list[tuple[str, int | None]] = [
+        (ProposalField.ARTIST, None),
+        (ProposalField.ALBUM, None),
+        *((ProposalField.TRACK_TITLE, index) for index in range(len(tracks))),
+    ]
+    candidate.confidence = min(
+        100 if key[0] in user_fields else (best[key].confidence if key in best else 0)
+        for key in required
+    )
+    artist = best.get((ProposalField.ARTIST, None))
+    album = best.get((ProposalField.ALBUM, None))
+    candidate.detected_artist = artist.original if artist else ""
+    candidate.detected_album = album.original if album else ""
+    candidate.quality = quality
+    candidate.fingerprint = analysis.album.fingerprint
+    candidate.parse_errors = analysis.issues
+    has_error = has_errors(analysis.issues)
+    candidate.status = CandidateStatus.ERROR if has_error else CandidateStatus.READY
+    candidate.save()
+
+
+def _select(variants: list[_Variant]) -> list[_Variant]:
+    """Согласие источников поднимает достоверность; отмечается лучший вариант поля."""
+    groups: dict[tuple[str, int | None], list[_Variant]] = defaultdict(list)
+    for v in variants:
+        groups[(v.field, v.track)].append(v)
+    selected = []
+    for group in groups.values():
+        counts = Counter(v.value.casefold() for v in group)
+        for v in group:
+            bonus = AGREEMENT_BONUS * (counts[v.value.casefold()] - 1)
+            v.confidence = min(MAX_CONFIDENCE, v.confidence + bonus)
+        selected.append(max(group, key=_rank))
+    return selected
+
+
+def _rank(variant: _Variant) -> tuple[int, int]:
+    return variant.confidence, -SOURCE_PRIORITY.index(ProposalSource(variant.source))
+
+
+def _candidate_track(candidate: Candidate, track: _Track) -> CandidateTrack:
+    audio = track.file.audio
+    span = track.span
+    return CandidateTrack(
+        candidate=candidate,
+        path=track.file.path,
+        disc_number=track.disc,
+        track_number=track.number,
+        duration_ms=span.end_ms - span.start_ms if span else audio.duration_ms,
+        format=audio.format,
+        sample_rate=audio.sample_rate,
+        bit_depth=audio.bit_depth,
+        bitrate=audio.bitrate,
+        channels=audio.channels,
+        file_size=audio.file_size,
+        cue_start_ms=span.start_ms if span else None,
+        cue_end_ms=span.end_ms if span else None,
+        raw_tags=track.file.tags,
+    )
+
+
+def _fail(candidate_id: int, *, interrupted: bool) -> None:
+    candidate = Candidate.objects.get(pk=candidate_id)
+    if interrupted:
+        issue = _interrupted(candidate.path)
+    else:
+        issue = error(
+            IssueCode.ANALYSIS_FAILED,
+            "Разбор завершился ошибкой — подробности в логе. Попробуйте разобрать заново.",
+            candidate.path,
+        )
+    Candidate.objects.filter(pk=candidate_id).update(
+        status=CandidateStatus.ERROR,
+        parse_errors=[issue],
+        analysis_attempts=F("analysis_attempts") + 1,
+        updated_at=timezone.now(),
+    )
+    record(JournalAction.CANDIDATE_PARSE_FAILED, target=candidate, message=issue["message"])
+
+
+def _interrupted(path: str) -> Issue:
+    return error(
+        IssueCode.ANALYSIS_INTERRUPTED,
+        "Разбор прервался, не успев закончиться. Попробуйте разобрать заново.",
+        path,
+    )
+
+
+# --- мелочи ---------------------------------------------------------------------
+
+
+def _album_tag(files: list[_File], *keys: str) -> tuple[str, str, bool]:
+    """Самое частое значение тега по файлам альбома.
+
+    Возвращает значение после исправления кодировки, как оно записано в файле
+    и исправлялась ли кодировка.
+    """
+    for key in keys:
+        found = [f for f in files if f.tag(key)]
+        if found:
+            value = Counter(f.tag(key) for f in found).most_common(1)[0][0]
+            owner = next(f for f in found if f.tag(key) == value)
+            return value, owner.raw(key), key in owner.fixed
+    return "", "", False
+
+
+def _folder_of(path: str) -> str:
+    parent = PurePosixPath(path).parent.as_posix()
+    return "" if parent == "." else parent
+
+
+def _folder_name(album: AlbumFolder) -> FolderName | None:
+    return parse_folder_name(PurePosixPath(album.path).name) if album.path else None
+
+
+def _artist_folder(album: AlbumFolder) -> ArtistFolderName | None:
+    parent = _folder_of(album.path)
+    return parse_artist_folder(PurePosixPath(parent).name) if parent else None
+
+
+def _folder_markers(album: AlbumFolder) -> list[QualityMarker]:
+    folder = _folder_name(album)
+    artist_folder = _artist_folder(album)
+    return [
+        *(folder.quality_markers if folder else []),
+        *(artist_folder.quality_markers if artist_folder else []),
+    ]
+
+
+def _without_disc(title: str) -> str:
+    """Название без номера диска: в тегах дисков пишут «Trilogy (Disc 1)»."""
+    match = DISC_SIBLING_RE.match(title.strip())
+    return match["base"] if match else title.strip()
+
+
+def _album_key(title: str) -> str:
+    return _without_disc(title).casefold()
+
+
+def _year(text: str) -> str:
+    match = _YEAR.search(text)
+    return match.group() if match else ""
+
+
+def _country_code(text: str) -> str:
+    value = text.strip()
+    if len(value) == 2 and value.isalpha():
+        return value.upper()
+    return COUNTRIES.get(value.casefold(), "")
+
+
+def _genre(text: str) -> str:
+    """Жанр в написании, которое уже есть в коллекции: «rock» → «Rock»."""
+    value = text.strip()
+    if not value:
+        return ""
+    known = Album.objects.filter(genre__iexact=value).values_list("genre", flat=True).first()
+    known = (
+        known or Track.objects.filter(genre__iexact=value).values_list("genre", flat=True).first()
+    )
+    return known or value
+
+
+def _kind(audio: AudioFile) -> str:
+    """Качество файла без битрейта: «FLAC 16-44», «AAC»."""
+    return quality_label(audio.format, audio.sample_rate, audio.bit_depth, None)
+
+
+def _marker_matches(marker: QualityMarker, audio: AudioFile) -> bool:
+    """Сходится ли пометка из имени папки с тем, что на самом деле в файлах."""
+    formats = _FORMAT_WORDS.get(marker.format)
+    if formats is not None and audio.format not in formats:
+        return False
+    if marker.bits is not None and audio.bit_depth != marker.bits:
+        return False
+    if marker.khz is not None and int(marker.khz) != audio.sample_rate // 1000:
+        return False
+    return marker.dsd is None or audio.sample_rate // 44_100 == marker.dsd

@@ -6,6 +6,9 @@ from django.utils import timezone
 
 from apps.core.models import ServiceSettings
 from apps.intake import tasks
+from apps.intake.models import Candidate, CandidateStatus
+from tests.audio_files import make_flac
+from tests.factories import CandidateFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -90,3 +93,36 @@ class TestScanIncoming:
             assert not second
 
         assert not tasks.is_scan_running()
+
+
+class TestAnalysisQueue:
+    def test_scan_then_analysis(self, tmp_path):
+        service = ServiceSettings.load()
+        service.incoming_path = str(tmp_path)
+        service.settle_minutes = 0
+        service.save()
+        (tmp_path / "Help!").mkdir()
+        make_flac(tmp_path / "Help!/01.flac", {"ALBUM": "Help!", "ARTIST": "The Beatles"})
+
+        tasks.scan_incoming()
+
+        assert Candidate.objects.get().status == CandidateStatus.READY
+
+    def test_only_waiting_candidates_queued(self, mocker):
+        delay = mocker.patch.object(tasks.analyze_candidate, "delay")
+        waiting = CandidateFactory.create(status=CandidateStatus.NEW)
+        CandidateFactory.create(status=CandidateStatus.READY)
+        CandidateFactory.create(status=CandidateStatus.ERROR)
+
+        tasks.queue_analysis()
+
+        delay.assert_called_once_with(waiting.pk)
+
+    def test_stuck_analysis_queued_again(self, mocker):
+        delay = mocker.patch.object(tasks.analyze_candidate, "delay")
+        stuck = CandidateFactory.create(status=CandidateStatus.ANALYZING)
+        Candidate.objects.filter(pk=stuck.pk).update(updated_at=timezone.now() - timedelta(hours=1))
+
+        tasks.queue_analysis()
+
+        delay.assert_called_once_with(stuck.pk)

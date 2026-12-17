@@ -24,6 +24,18 @@ class IssueCode(StrEnum):
     ARCHIVE = "archive"
     SINGLE_DISC = "single_disc"
     FOLDER_CHANGED = "folder_changed"
+    FOLDER_MISSING = "folder_missing"
+    UNREADABLE_FILE = "unreadable_file"
+    NO_AUDIO = "no_audio"
+    CUE_ERROR = "cue_error"
+    CUE_IGNORED = "cue_ignored"
+    ENCODING_FIXED = "encoding_fixed"
+    MIXED_ALBUMS = "mixed_albums"
+    MIXED_QUALITY = "mixed_quality"
+    QUALITY_MISMATCH = "quality_mismatch"
+    AMBIGUOUS_ARTIST = "ambiguous_artist"
+    ANALYSIS_FAILED = "analysis_failed"
+    ANALYSIS_INTERRUPTED = "analysis_interrupted"
 
 
 class Issue(TypedDict):

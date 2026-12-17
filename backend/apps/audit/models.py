@@ -16,6 +16,8 @@ class JournalAction(models.TextChoices):
     CANDIDATE_ACCEPT = "candidate_accept", "Кандидат принят"
     CANDIDATE_REJECT = "candidate_reject", "Кандидат отклонён"
     CANDIDATE_REPARSE = "candidate_reparse", "Повторный разбор"
+    CANDIDATE_PARSED = "candidate_parsed", "Кандидат разобран"
+    CANDIDATE_PARSE_FAILED = "candidate_parse_failed", "Ошибка разбора кандидата"
     CREATE = "create", "Создание"
     UPDATE = "update", "Изменение"
     DELETE = "delete", "Удаление"

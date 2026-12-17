@@ -5,7 +5,13 @@ from rest_framework.test import APIClient
 
 from apps.users.models import User
 from apps.users.roles import Role
+from config.celery import app as celery_app
 from tests.factories import UserFactory
+
+# Задачи в тестах выполняются сразу, без брокера: Redis тестам не нужен,
+# а ошибка внутри задачи видна в самом тесте.
+celery_app.conf.task_always_eager = True
+celery_app.conf.task_eager_propagates = True
 
 
 @pytest.fixture(autouse=True)
