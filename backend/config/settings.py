@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "django_filters",
@@ -75,9 +76,9 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# По умолчанию SQLite. Для поиска похожих имён (pg_trgm) нужен PostgreSQL.
+# Только PostgreSQL: поиск похожих имён держится на расширении pg_trgm.
 DATABASES = {
-    "default": env.db_url("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
+    "default": env.db_url("DATABASE_URL", default="postgres:///meloman"),
 }
 
 AUTH_USER_MODEL = "users.User"
@@ -122,6 +123,12 @@ SIMPLE_JWT = {
 }
 
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
+
+REDIS_URL = env.str("REDIS_URL", default="redis://localhost:6379/0")
+
+MUSICBRAINZ_CONTACT = env.str(
+    "MUSICBRAINZ_CONTACT", default="https://github.com/matt-motik/meloman"
+)
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Meloman API",

@@ -4,6 +4,8 @@ version = "0.2.0"
 description = "Каталогизатор lossless-коллекции для домашнего NAS с интеграцией в Lyrion Music Server"
 requires-python = ">=3.14"
 dependencies = [
+    "celery[redis]>=5.7.0",
+    "charset-normalizer>=3.5.3",
     "django>=6.1.4,<6.2",
     "django-cors-headers>=4.9.0",
     "django-environ>=0.14.0",
@@ -11,6 +13,8 @@ dependencies = [
     "djangorestframework>=3.18.3",
     "djangorestframework-simplejwt>=5.5.1",
     "drf-spectacular>=0.30.0",
+    "httpx>=0.29.0",
+    "mutagen>=1.48.1",
     "psycopg[binary]>=3.3.10",
 ]
 
@@ -25,6 +29,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-django>=4.14.0",
     "pytest-mock>=3.17.0",
+    "respx>=0.23.1",
     "ruff>=0.17.7",
     "types-django-filter>=26.2.0.20261107",
 ]

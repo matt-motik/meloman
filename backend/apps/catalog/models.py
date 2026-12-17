@@ -1,11 +1,17 @@
 from typing import Self
 
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
 
 from apps.core.models import TimeStampedModel
+
+
+def trigram_index(field: str, name: str) -> GinIndex:
+    """Триграммный индекс по полю без учёта регистра — для поиска похожих имён."""
+    return GinIndex(OpClass(Lower(field), name="gin_trgm_ops"), name=name)
 
 
 class TrashQuerySet[M: models.Model](models.QuerySet[M]):
@@ -93,6 +99,7 @@ class Artist(TimeStampedModel):
         verbose_name_plural = "исполнители"
         permissions = [("merge_artist", "Объединять исполнителей")]
         ordering = ["name"]
+        indexes = [trigram_index("name", "catalog_artist_name_trgm")]
         constraints = [
             models.UniqueConstraint(
                 Lower("name"), "disambiguation", name="catalog_artist_unique_name"
@@ -118,6 +125,7 @@ class ArtistAlias(models.Model):
         verbose_name = "псевдоним исполнителя"
         verbose_name_plural = "псевдонимы исполнителей"
         ordering = ["name"]
+        indexes = [trigram_index("name", "catalog_alias_name_trgm")]
         constraints = [
             models.UniqueConstraint(Lower("name"), name="catalog_alias_unique_name"),
         ]
@@ -179,7 +187,10 @@ class Album(TimeStampedModel):
             ("purge_trash", "Окончательно очищать корзину"),
         ]
         ordering = ["year", "title"]
-        indexes = [models.Index(fields=["artist", "year"], name="catalog_album_artist_year")]
+        indexes = [
+            models.Index(fields=["artist", "year"], name="catalog_album_artist_year"),
+            trigram_index("title", "catalog_album_title_trgm"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 "artist",
