@@ -170,7 +170,7 @@ def _read_dir(path: Path, rel: str, problems: list[WalkProblem]) -> _Dir:
         entries = []
     for entry in entries:
         child = f"{rel}/{entry.name}" if rel else entry.name
-        if _skipped(entry.name):
+        if is_service_name(entry.name):
             continue
         if not _is_utf8(entry.name):
             problems.append(WalkProblem(_printable(child), "Имя не в UTF-8 — переименуйте"))
@@ -302,7 +302,8 @@ def _disc_number(pattern: re.Pattern[str], name: str) -> int:
     return int(match["number"]) if match else 1
 
 
-def _skipped(name: str) -> bool:
+def is_service_name(name: str) -> bool:
+    """Служебный файл или папка — DSM, скрытое, Thumbs.db: такое не читается."""
     lowered = name.lower()
     return name.startswith(".") or lowered in SKIPPED_DIRS or lowered in SKIPPED_FILES
 

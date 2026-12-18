@@ -1,4 +1,4 @@
-"""Фоновые задачи приёмки: сканирование Incoming и разбор кандидатов."""
+"""Фоновые задачи приёмки: сканирование Incoming, разбор и перенос отклонённых в корзину."""
 
 import logging
 from collections.abc import Iterator
@@ -11,10 +11,13 @@ from celery import shared_task
 from django.core.cache import cache
 from django.utils import timezone
 
+from apps.audit.journal import record
+from apps.audit.models import JournalAction
 from apps.core.models import ServiceSettings
 from apps.intake.analysis import reset_stuck, run_analysis
 from apps.intake.models import Candidate, CandidateStatus
 from apps.intake.scanner import scan
+from apps.intake.trash import move_to_trash
 from apps.users.models import User
 
 logger = logging.getLogger(__name__)
@@ -96,6 +99,54 @@ def queue_analysis() -> None:
 def analyze_candidate(candidate_id: int) -> None:
     """Разбирает одного кандидата."""
     run_analysis(candidate_id)
+
+
+# Без автоповторов: если не вышло (нет прав, диск занят), повтор только навредит —
+# ошибка в журнале, папка остаётся на месте, и её покажет следующее сканирование.
+@shared_task
+def move_rejected(candidate_id: int) -> None:
+    """Переносит папку отклонённого кандидата в корзину."""
+    candidate = Candidate.objects.filter(pk=candidate_id, status=CandidateStatus.REJECTED).first()
+    if candidate is None:
+        return
+    folder = candidate.path or "Incoming"
+    try:
+        trash_path = move_to_trash(candidate)
+    except OSError as e:
+        logger.exception("Не удалось перенести в корзину кандидата %s", candidate_id)
+        record(
+            JournalAction.ERROR,
+            target=candidate,
+            message=f"Не удалось перенести «{folder}» в корзину: {e.strerror or e}.",
+            details={"path": candidate.path},
+        )
+        return
+    if trash_path is None:
+        record(
+            JournalAction.FILES_MOVE,
+            target=candidate,
+            message=f"Папки «{folder}» уже нет в Incoming — переносить в корзину нечего.",
+        )
+        return
+    Candidate.objects.filter(pk=candidate_id).update(trash_path=trash_path)
+    record(
+        JournalAction.FILES_MOVE,
+        target=candidate,
+        message=f"Перенесено в корзину: «{folder}» → «{trash_path}».",
+        details={"from": candidate.path, "to": trash_path},
+    )
+
+
+@shared_task
+def add_to_collection(candidate_id: int) -> None:
+    """Добавляет принятый альбом в коллекцию: файлы, теги, обложка, обновление LMS.
+
+    Пока кандидат остаётся в статусе «добавляется»: перенос файлов ещё не написан.
+    """
+    logger.warning(
+        "Добавление в коллекцию ещё не реализовано: кандидат %s остаётся в статусе «Добавляется»",
+        candidate_id,
+    )
 
 
 @shared_task

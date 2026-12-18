@@ -7,6 +7,9 @@
 - изменилось у кандидата в работе — только предупреждение: правки принимающего
   не пропадают без его ведома, повторный разбор он запускает сам;
 - папка пропала — кандидат отклоняется с пояснением.
+
+Кандидата, который добавляется в коллекцию, сканер не трогает: его файлы в это
+время сами уходят из Incoming, а итог добавления ставит задача добавления.
 """
 
 import logging
@@ -124,7 +127,7 @@ def _sync(album: AlbumFolder, candidate: Candidate | None, settled_before: float
             parse_errors=album.issues,
         )
         return Outcome.NEW
-    if candidate.fingerprint == fingerprint:
+    if candidate.fingerprint == fingerprint or candidate.status == CandidateStatus.ADDING:
         return Outcome.UNCHANGED
 
     if candidate.status not in REPARSE_STATUSES:
@@ -159,6 +162,8 @@ def _close_vanished(
     unreadable = [p.path for p in problems]
     closed = 0
     for path, candidate in open_candidates.items():
+        if candidate.status == CandidateStatus.ADDING:
+            continue
         if owner.get(path) == path or _inside_any(path, unreadable):
             continue
         if path in owner:

@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator
 from django.db import models
 
-from apps.catalog.models import Album, AudioProperties
+from apps.catalog.models import Album, Artist, AudioProperties
 from apps.core.models import TimeStampedModel
 
 
@@ -13,12 +13,35 @@ class CandidateStatus(models.TextChoices):
     ANALYZING = "analyzing", "Анализ"
     READY = "ready", "Готов к проверке"
     IN_PROGRESS = "in_progress", "В работе"
+    ADDING = "adding", "Добавляется"
     ACCEPTED = "accepted", "Принят"
     REJECTED = "rejected", "Отклонён"
     ERROR = "error", "Ошибка разбора"
 
 
 CLOSED_STATUSES = (CandidateStatus.ACCEPTED, CandidateStatus.REJECTED)
+# Кандидат за человеком: правит только он, а упавшее добавление вернётся к нему же.
+OWNED_STATUSES = (CandidateStatus.IN_PROGRESS, CandidateStatus.ADDING)
+
+
+def as_is_key(field: str, disc: int | None = None, number: int | None = None) -> str:
+    """Ключ поля «как в файле»: поле альбома — «album», трека — «track_title@1-03».
+
+    Трек узнаётся по диску и номеру, а не по ID: при повторном разборе треки
+    создаются заново и ID у них другие.
+    """
+    if number is None:
+        return field
+    return f"{field}@{disc or 1}-{number:02}"
+
+
+def parse_as_is_key(key: str) -> tuple[str, tuple[int, int] | None]:
+    """Обратно к полю и позиции трека (диск, номер); у поля альбома позиции нет."""
+    field, _, position = key.partition("@")
+    if not position:
+        return field, None
+    disc, _, number = position.partition("-")
+    return field, (int(disc), int(number))
 
 
 class DuplicateDecision(models.TextChoices):
@@ -77,6 +100,20 @@ class Candidate(TimeStampedModel):
         blank=True,
         help_text="Отмечен при разборе, окончательно выбирает принимающий.",
     )
+    musicbrainz_release_chosen = models.BooleanField(
+        "издание выбрал человек",
+        default=False,
+        help_text="Повторный разбор кандидата в работе оставляет это издание, а не отмечает своё.",
+    )
+    kept_as_is = models.JSONField(
+        "поля «как в файле»",
+        default=list,
+        blank=True,
+        help_text=(
+            "Поля, которые человек оставил как в файле: «album», а у трека — "
+            "«track_title@1-03» (диск и номер). Повторный разбор их не отмечает."
+        ),
+    )
     analysis_attempts = models.PositiveSmallIntegerField(
         "неудачных разборов",
         default=0,
@@ -91,6 +128,24 @@ class Candidate(TimeStampedModel):
         related_name="taken_candidates",
     )
     taken_at = models.DateTimeField("взят в работу", null=True, blank=True)
+    chosen_artist = models.ForeignKey(
+        Artist,
+        verbose_name="выбранный исполнитель",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Существующий эталон из словаря.",
+    )
+    new_artist_name = models.CharField(
+        "новый исполнитель",
+        max_length=255,
+        blank=True,
+        help_text="Если в словаре нужного нет: эталон создаётся при добавлении альбома.",
+    )
+    new_artist_disambiguation = models.CharField(
+        "уточнение нового исполнителя", max_length=255, blank=True
+    )
     duplicate_album = models.ForeignKey(
         Album,
         verbose_name="дубликат в коллекции",
@@ -150,9 +205,8 @@ class Candidate(TimeStampedModel):
                 name="intake_candidate_unique_open_path",
             ),
             models.CheckConstraint(
-                condition=~models.Q(status=CandidateStatus.IN_PROGRESS)
-                | models.Q(taken_by__isnull=False),
-                name="intake_candidate_in_progress_has_owner",
+                condition=~models.Q(status__in=OWNED_STATUSES) | models.Q(taken_by__isnull=False),
+                name="intake_candidate_owned_has_owner",
             ),
             models.CheckConstraint(
                 condition=models.Q(duplicate_album__isnull=True)

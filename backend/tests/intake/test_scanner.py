@@ -115,8 +115,38 @@ class TestRescan:
         assert first is not None and second is not None
         assert (first.changed, second.changed) == (1, 0)
 
+    def test_candidate_being_added_left_alone(self, incoming):
+        # Пока альбом добавляется, его файлы уходят из Incoming — это не «изменение».
+        touch(incoming, "Help!/01.flac")
+        CandidateFactory.create(
+            path="Help!",
+            status=CandidateStatus.ADDING,
+            taken_by=UserFactory.create(),
+            fingerprint="old",
+            parse_errors=[],
+        )
+
+        summary = scanner.scan()
+
+        candidate = Candidate.objects.get()
+        assert (candidate.status, candidate.fingerprint) == (CandidateStatus.ADDING, "old")
+        assert candidate.parse_errors == []
+        assert summary is not None
+        assert summary.unchanged == 1
+
 
 class TestVanished:
+    def test_candidate_being_added_not_rejected(self, incoming):
+        CandidateFactory.create(
+            path="Help!", status=CandidateStatus.ADDING, taken_by=UserFactory.create()
+        )
+
+        summary = scanner.scan()
+
+        assert summary is not None
+        assert summary.vanished == 0
+        assert Candidate.objects.get().status == CandidateStatus.ADDING
+
     def test_candidate_of_removed_folder_rejected(self, incoming):
         CandidateFactory.create(path="Help!", status=CandidateStatus.READY)
 

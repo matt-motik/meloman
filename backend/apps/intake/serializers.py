@@ -1,12 +1,44 @@
+import re
 from typing import Any
 
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from apps.intake.artists import find_similar_artists
+from apps.catalog.models import Album, Artist
+from apps.intake.artists import find_in_dictionary, find_similar_artists
 from apps.intake.collection import collection_albums
 from apps.intake.issues import IssueLevel
-from apps.intake.models import Candidate, CandidateTrack, Proposal, ProposalField
+from apps.intake.models import (
+    TRACK_FIELDS,
+    Candidate,
+    CandidateTrack,
+    DuplicateDecision,
+    Proposal,
+    ProposalField,
+)
+from apps.intake.selection import (
+    ArtistChoice,
+    DuplicateChoice,
+    FieldChoice,
+    Selection,
+    duplicate_problem,
+    edition_after,
+)
+
+# Своё значение должно поместиться в поле альбома или трека, куда оно потом ляжет.
+FIELD_MAX_LENGTH = {
+    ProposalField.ARTIST: 255,
+    ProposalField.ALBUM: 500,
+    ProposalField.GENRE: 100,
+    ProposalField.EDITION: 255,
+    ProposalField.LABEL: 255,
+    ProposalField.CATALOG_NUMBER: 100,
+    ProposalField.TRACK_TITLE: 500,
+    ProposalField.TRACK_ARTIST: 500,
+    ProposalField.TRACK_GENRE: 100,
+}
+YEAR_FIELDS = frozenset({ProposalField.YEAR, ProposalField.RELEASE_YEAR})
+_COUNTRY = re.compile(r"[A-Za-z]{2}")
 
 
 class ScanSummarySerializer(serializers.Serializer[Any]):
@@ -60,6 +92,258 @@ class UserRefSerializer(serializers.Serializer[Any]):
 
     id = serializers.IntegerField()
     username = serializers.CharField()
+
+
+class ArtistRefSerializer(serializers.Serializer[Any]):
+    """Исполнитель словаря: ID, имя и уточнение для одноимённых."""
+
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    disambiguation = serializers.CharField()
+
+
+class ReturnSerializer(serializers.Serializer[Any]):
+    """Возврат кандидата в очередь."""
+
+    comment = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=1000,
+        help_text="Пояснение — например, почему владелец забирает чужого кандидата.",
+    )
+
+
+class RejectSerializer(serializers.Serializer[Any]):
+    """Отклонение кандидата."""
+
+    comment = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=1000,
+        help_text="Почему отклонён: виден в карточке и в журнале.",
+    )
+
+
+class ReleaseChoiceSerializer(serializers.Serializer[Any]):
+    """Выбор издания MusicBrainz."""
+
+    release_id = serializers.UUIDField(
+        help_text="MBID издания — из найденных при разборе или из своего поиска."
+    )
+
+
+class MusicBrainzSearchSerializer(serializers.Serializer[Any]):
+    """Свой запрос к MusicBrainz, когда разбор не нашёл нужное издание."""
+
+    artist = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    album = serializers.CharField(required=False, allow_blank=True, max_length=500)
+    catalog_number = serializers.CharField(required=False, allow_blank=True, max_length=100)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Без альбома и каталожного номера искать нечего: по одному исполнителю — сотни."""
+        if not (attrs.get("album", "").strip() or attrs.get("catalog_number", "").strip()):
+            raise serializers.ValidationError("Укажите альбом или каталожный номер.")
+        return attrs
+
+
+class FieldChoiceSerializer(serializers.Serializer[Any]):
+    """Выбор по одному полю: вариант, своё значение или «как в файле»."""
+
+    field = serializers.ChoiceField(choices=ProposalField.choices, help_text="Поле.")
+    track = serializers.IntegerField(
+        required=False, allow_null=True, help_text="ID трека кандидата — только для полей трека."
+    )
+    proposal = serializers.IntegerField(required=False, help_text="ID выбранного варианта.")
+    value = serializers.CharField(required=False, help_text="Своё значение.")
+    as_is = serializers.BooleanField(
+        required=False, help_text="true — не выбирать ни один вариант, оставить как в файле."
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Ровно один способ выбора; трек — только у полей трека; своё значение корректно."""
+        ways: list[str] = [key for key in ("proposal", "value") if key in attrs]
+        if attrs.get("as_is"):
+            ways.append("as_is")
+        if len(ways) != 1:
+            raise serializers.ValidationError(
+                "Укажите что-то одно: proposal, value или as_is: true."
+            )
+        field = attrs["field"]
+        has_track = attrs.get("track") is not None
+        if field in TRACK_FIELDS and not has_track:
+            raise serializers.ValidationError({"track": ["Для поля трека нужен ID трека."]})
+        if field not in TRACK_FIELDS and has_track:
+            raise serializers.ValidationError({"track": ["У поля альбома трека нет."]})
+        if "value" in attrs:
+            attrs["value"] = _clean_value(field, attrs["value"])
+        return attrs
+
+
+class ArtistChoiceSerializer(serializers.Serializer[Any]):
+    """Исполнитель альбома: существующий эталон или новый."""
+
+    id = serializers.IntegerField(required=False, help_text="ID исполнителя словаря.")
+    name = serializers.CharField(
+        required=False, max_length=255, help_text="Имя нового исполнителя."
+    )
+    disambiguation = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=255,
+        help_text="Уточнение для нового исполнителя, если имя уже занято: «американский музыкант».",
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Либо существующий исполнитель, либо новое имя."""
+        if ("id" in attrs) == ("name" in attrs):
+            raise serializers.ValidationError(
+                "Укажите id существующего исполнителя или name нового."
+            )
+        if "id" in attrs and attrs.get("disambiguation"):
+            raise serializers.ValidationError(
+                {"disambiguation": ["Уточнение задаётся только новому исполнителю."]}
+            )
+        return attrs
+
+
+class DuplicateChoiceSerializer(serializers.Serializer[Any]):
+    """Решение по альбому, который уже есть в коллекции."""
+
+    decision = serializers.ChoiceField(
+        choices=DuplicateDecision.choices,
+        help_text=(
+            "`new_edition` — положить рядом отдельным изданием, `replace` — заменить "
+            "(старый уходит в корзину), `extend` — дополнить недостающими дисками, "
+            "`reject` — отклонить кандидата."
+        ),
+    )
+    album = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        help_text="ID альбома коллекции, к которому относится решение; для `reject` не нужен.",
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Для всех решений, кроме отклонения, нужен альбом."""
+        if attrs["decision"] != DuplicateDecision.REJECT and attrs.get("album") is None:
+            raise serializers.ValidationError({"album": ["Укажите альбом коллекции."]})
+        return attrs
+
+
+class SelectionSerializer(serializers.Serializer[Any]):
+    """Набор выбора принимающего. Чего в наборе нет, то остаётся как было.
+
+    Кандидат для проверок — в контексте: `context={"candidate": candidate}`.
+    """
+
+    # Имя совпадает со свойством Serializer.fields; DRF такое объявление
+    # разрешает (поле забирает метакласс), mypy видит только совпадение имён.
+    fields = FieldChoiceSerializer(  # type: ignore[assignment]
+        many=True,
+        required=False,
+        help_text="Выбор по полям альбома и трека, не больше одного элемента на поле.",
+    )
+    artist = ArtistChoiceSerializer(
+        required=False, allow_null=True, help_text="Исполнитель альбома; null — снять выбор."
+    )
+    duplicate = DuplicateChoiceSerializer(
+        required=False,
+        allow_null=True,
+        help_text="Решение по похожему альбому коллекции; null — снять решение.",
+    )
+
+    def validate_fields(self, items: list[dict[str, Any]]) -> list[FieldChoice]:
+        """Треки и варианты должны принадлежать этому кандидату и этому полю."""
+        candidate: Candidate = self.context["candidate"]
+        tracks = {t.pk: t for t in candidate.tracks.all()}
+        proposals = {p.pk: p for p in candidate.proposals.all()}
+        # Ошибки по номеру элемента — так же, как DRF отдаёт ошибки формата элементов.
+        errors: dict[int, dict[str, list[str]]] = {}
+        seen: set[tuple[str, int | None]] = set()
+        result = []
+        for index, item in enumerate(items):
+            track = None
+            if item.get("track") is not None:
+                track = tracks.get(item["track"])
+                if track is None:
+                    errors[index] = {"track": ["У кандидата нет такого трека."]}
+                    continue
+            key = (item["field"], track.pk if track else None)
+            if key in seen:
+                errors[index] = {"field": ["Это поле уже есть в наборе."]}
+                continue
+            seen.add(key)
+            proposal = None
+            if "proposal" in item:
+                proposal = proposals.get(item["proposal"])
+                if proposal is None or (proposal.field, proposal.track_id) != key:
+                    errors[index] = {"proposal": ["У этого поля нет такого варианта."]}
+                    continue
+            result.append(FieldChoice(item["field"], track, proposal, item.get("value")))
+        if errors:
+            raise serializers.ValidationError(errors)
+        return result
+
+    def validate_artist(self, value: dict[str, Any] | None) -> ArtistChoice:
+        """Существующий — активный эталон; новый — не путается с одноимёнными."""
+        if value is None:
+            return ArtistChoice()
+        if "id" in value:
+            artist = Artist.objects.active().filter(pk=value["id"]).first()
+            if artist is None:
+                raise serializers.ValidationError({"id": ["Такого исполнителя в словаре нет."]})
+            return ArtistChoice(artist=artist)
+
+        name, disambiguation = value["name"], value.get("disambiguation", "")
+        match = find_in_dictionary(name)
+        namesakes = [match.artist] if match.artist else match.ambiguous or []
+        if namesakes and not disambiguation:
+            listed = ", ".join(f"«{artist}»" for artist in namesakes)
+            raise serializers.ValidationError(
+                {
+                    "disambiguation": [
+                        f"В словаре уже есть {listed} — выберите существующего "
+                        "или задайте уточнение."
+                    ]
+                }
+            )
+        # Уникальность эталона — имя без учёта регистра и уточнение, корзина тоже в счёт.
+        if Artist.objects.filter(name__iexact=name, disambiguation=disambiguation).exists():
+            raise serializers.ValidationError(
+                {"disambiguation": ["Исполнитель с таким именем и уточнением уже есть."]}
+            )
+        return ArtistChoice(name=name, disambiguation=disambiguation)
+
+    def validate_duplicate(self, value: dict[str, Any] | None) -> DuplicateChoice:
+        """Альбом решения — из коллекции, не из корзины."""
+        if value is None:
+            return DuplicateChoice()
+        album = None
+        if value.get("album") is not None:
+            album = Album.objects.active().filter(pk=value["album"]).first()
+            if album is None:
+                raise serializers.ValidationError({"album": ["Такого альбома в коллекции нет."]})
+        return DuplicateChoice(value["decision"], album)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """«Рядом» и «дополнить» не должны столкнуться с тем, что уже лежит в коллекции."""
+        duplicate: DuplicateChoice | None = attrs.get("duplicate")
+        if duplicate is None:
+            return attrs
+        candidate: Candidate = self.context["candidate"]
+        edition = edition_after(candidate, attrs.get("fields", []))
+        if problem := duplicate_problem(candidate, duplicate, edition):
+            raise serializers.ValidationError({"duplicate": {"decision": [problem]}})
+        return attrs
+
+    def selection(self) -> Selection:
+        """Проверенный набор для сохранения."""
+        data = self.validated_data
+        return Selection(
+            fields=data.get("fields", []),
+            artist=data.get("artist"),
+            duplicate=data.get("duplicate"),
+        )
 
 
 class CandidateSerializer(serializers.ModelSerializer[Candidate]):
@@ -207,6 +491,9 @@ class CandidateDetailSerializer(CandidateSerializer):
     musicbrainz_releases = ReleaseVariantSerializer(many=True)
     similar_artists = serializers.SerializerMethodField()
     collection_albums = serializers.SerializerMethodField()
+    chosen_artist = ArtistRefSerializer(
+        allow_null=True, help_text="Выбранный существующий исполнитель словаря."
+    )
 
     class Meta(CandidateSerializer.Meta):
         fields = (
@@ -216,8 +503,12 @@ class CandidateDetailSerializer(CandidateSerializer):
             "tracks",
             "musicbrainz_releases",
             "musicbrainz_release_id",
+            "musicbrainz_release_chosen",
             "similar_artists",
             "collection_albums",
+            "chosen_artist",
+            "new_artist_name",
+            "new_artist_disambiguation",
             "duplicate_decision",
             "finished_at",
             "resolution_comment",
@@ -251,3 +542,21 @@ class CandidateDetailSerializer(CandidateSerializer):
 
 def _count(candidate: Candidate, level: IssueLevel) -> int:
     return sum(issue.get("level") == level for issue in candidate.parse_errors)
+
+
+def _clean_value(field: str, value: str) -> str:
+    """Своё значение в виде, в котором оно ляжет в коллекцию."""
+    if field in YEAR_FIELDS:
+        if not value.isdigit() or not 1000 <= int(value) <= 2100:
+            raise serializers.ValidationError({"value": ["Год — число от 1000 до 2100."]})
+        return str(int(value))
+    if field == ProposalField.COUNTRY:
+        if not _COUNTRY.fullmatch(value):
+            raise serializers.ValidationError(
+                {"value": ["Страна — двухбуквенный код латиницей: JP, US, XE (Европа)."]}
+            )
+        return value.upper()
+    limit = FIELD_MAX_LENGTH[ProposalField(field)]
+    if len(value) > limit:
+        raise serializers.ValidationError({"value": [f"Не длиннее {limit} символов."]})
+    return value

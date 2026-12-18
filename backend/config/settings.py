@@ -164,6 +164,34 @@ SPECTACULAR_SETTINGS = {
         "`POST /api/v1/auth/token/` и нажмите Authorize."
     ),
     "VERSION": VERSION,
+    # Одно перечисление в карточке кандидата и в наборе выбора — одна схема.
+    "ENUM_NAME_OVERRIDES": {"DuplicateDecisionEnum": "apps.intake.models.DuplicateDecision"},
+    # Порядок разделов в Swagger — как идёт работа с сервисом.
+    "TAGS": [
+        {"name": "Авторизация"},
+        {"name": "Профиль"},
+        {
+            "name": "Входящие",
+            "description": (
+                "Сканирование Incoming и приёмка альбомов.\n\n"
+                "Статусы кандидата и переходы:\n\n"
+                "```\n"
+                "new → analyzing → ready | error          разбор\n"
+                "ready → in_progress                      взять в работу\n"
+                "in_progress → ready                      вернуть в очередь\n"
+                "in_progress → adding → accepted          подтвердить → альбом в коллекции\n"
+                "adding → in_progress                     добавление не удалось\n"
+                "ready | error | in_progress → rejected   отклонить\n"
+                "ready | error | in_progress → new        разобрать заново\n"
+                "```\n\n"
+                "Пока кандидат в работе, правит его только тот, кто взял."
+            ),
+        },
+        {"name": "Медиатека"},
+        {"name": "Журнал"},
+        {"name": "Пользователи"},
+        {"name": "Настройки"},
+    ],
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
     "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
