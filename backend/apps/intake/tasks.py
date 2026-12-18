@@ -138,6 +138,18 @@ def move_rejected(candidate_id: int) -> None:
 
 
 @shared_task
+def add_to_collection(candidate_id: int) -> None:
+    """Добавляет принятый альбом в коллекцию: файлы, теги, обложка, обновление LMS.
+
+    Пока кандидат остаётся в статусе «добавляется»: перенос файлов ещё не написан.
+    """
+    logger.warning(
+        "Добавление в коллекцию ещё не реализовано: кандидат %s остаётся в статусе «Добавляется»",
+        candidate_id,
+    )
+
+
+@shared_task
 def scan_tick() -> None:
     """Запускает сканирование, если по расписанию из настроек подошло время."""
     interval = ServiceSettings.load().scan_interval_minutes

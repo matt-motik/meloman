@@ -138,6 +138,56 @@ def save_selection(candidate: Candidate, user: User, selection: Selection) -> li
     return changes
 
 
+def duplicate_problem(candidate: Candidate, choice: DuplicateChoice, edition: str) -> str | None:
+    """Почему решение по похожему альбому нельзя выполнить; None — можно.
+
+    «Рядом» не должно повторить альбом коллекции в том же издании и качестве,
+    «Дополнить» — добавить диски, которые в альбоме уже есть.
+
+    Args:
+        candidate: Кандидат.
+        choice: Решение и альбом коллекции.
+        edition: Издание кандидата — каким оно будет после сохранения набора.
+
+    Returns:
+        Сообщение для человека или None.
+    """
+    album = choice.album
+    if album is None:
+        return None
+    if choice.decision == DuplicateDecision.NEW_EDITION:
+        same_edition = edition.strip().casefold() == album.edition.strip().casefold()
+        if same_edition and candidate.quality == album.quality:
+            return (
+                f"В коллекции уже есть «{album}» в том же издании и качестве "
+                f"({album.quality or 'качество не указано'}) — задайте другое издание "
+                "или выберите «Заменить»."
+            )
+    if choice.decision == DuplicateDecision.EXTEND:
+        discs = set(candidate.tracks.values_list("disc_number", flat=True))
+        overlap = discs & set(album.tracks.values_list("disc_number", flat=True))
+        if overlap:
+            listed = ", ".join(str(disc) for disc in sorted(overlap))
+            return (
+                f"Диски {listed} уже есть в «{album}» — «Дополнить» добавляет "
+                "только недостающие диски."
+            )
+    return None
+
+
+def edition_after(candidate: Candidate, fields: list[FieldChoice]) -> str:
+    """Каким будет издание кандидата после сохранения набора."""
+    for choice in fields:
+        if choice.field == ProposalField.EDITION and choice.track is None:
+            if choice.proposal is not None:
+                return choice.proposal.proposed_value
+            return choice.value or ""
+    selected = candidate.proposals.filter(
+        field=ProposalField.EDITION, track__isnull=True, is_selected=True
+    ).first()
+    return selected.proposed_value if selected else ""
+
+
 def _apply_field(candidate: Candidate, user: User, choice: FieldChoice) -> Change | None:
     proposals = list(candidate.proposals.filter(field=choice.field, track=choice.track))
     before = next((p for p in proposals if p.is_selected), None)

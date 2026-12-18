@@ -3,6 +3,7 @@ from dataclasses import asdict
 from datetime import timedelta
 from typing import Any, cast, override
 
+from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Prefetch, QuerySet
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -20,7 +21,10 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audit.models import JournalEntry
+from apps.audit.serializers import JournalEntrySerializer
 from apps.core.models import ServiceSettings
+from apps.core.pagination import PageNumberPagination
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake import workflow
 from apps.intake.filters import CandidateFilter
@@ -65,6 +69,34 @@ CONFIDENCE_SCALE = """\
 исполнителю, альбому и названиям треков."""
 
 MESSAGE = inline_serializer("Message", {"detail": serializers.CharField()})
+ACCEPT_PROBLEMS = inline_serializer(
+    "AcceptProblems",
+    {
+        "parse_errors": serializers.ListField(child=serializers.CharField(), required=False),
+        "artist": serializers.ListField(child=serializers.CharField(), required=False),
+        "fields": serializers.ListField(
+            child=inline_serializer(
+                "MissingField",
+                {
+                    "field": serializers.CharField(),
+                    "track": serializers.IntegerField(allow_null=True),
+                    "message": serializers.CharField(),
+                },
+            ),
+            required=False,
+        ),
+        "duplicate": serializers.ListField(child=serializers.CharField(), required=False),
+    },
+)
+HISTORY_PAGE = inline_serializer(
+    "CandidateHistoryPage",
+    {
+        "count": serializers.IntegerField(),
+        "next": serializers.URLField(allow_null=True),
+        "previous": serializers.URLField(allow_null=True),
+        "results": JournalEntrySerializer(many=True),
+    },
+)
 NOT_FOUND = OpenApiResponse(description="Кандидата нет.")
 MUSICBRAINZ_DOWN = OpenApiResponse(
     MESSAGE,
@@ -185,6 +217,8 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         "musicbrainz_search": ("intake.take_candidate",),
         "reparse": ("intake.take_candidate",),
         "reject": ("intake.finish_candidate",),
+        "accept": ("intake.finish_candidate",),
+        "history": ("intake.view_candidate",),
     }
     filterset_class = CandidateFilter
     search_fields = ("detected_artist", "detected_album", "path")
@@ -193,7 +227,16 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
 
     # Действия, которые отвечают полной карточкой кандидата.
     CARD_ACTIONS = frozenset(
-        {"retrieve", "take", "return_", "selection", "musicbrainz_release", "reparse", "reject"}
+        {
+            "retrieve",
+            "take",
+            "return_",
+            "selection",
+            "musicbrainz_release",
+            "reparse",
+            "reject",
+            "accept",
+        }
     )
 
     @override
@@ -477,6 +520,96 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         comment = body.validated_data.get("comment", "")
         return self._transition(lambda user: workflow.reject(candidate, user, comment), candidate)
 
+    @extend_schema(
+        summary="Подтвердить",
+        description=(
+            "Подтверждает кандидата. В теле — итоговый набор выбора в том же формате, что "
+            "у «Сохранить выбор»; все части необязательны. Набор сохраняется первым и "
+            "остаётся сохранённым, даже если подтвердить пока нельзя: правки не теряются.\n\n"
+            "Затем проверяется сохранённый выбор: нет ошибок разбора; выбран исполнитель; "
+            "у альбома и у каждого трека есть название — выбранный вариант или «как в "
+            "файле», если в файле оно есть; если в коллекции есть похожий альбом — принято "
+            "решение по нему, и оно выполнимо. Чего не хватает — 400 со списком.\n\n"
+            "После подтверждения кандидат переходит в «добавляется», и добавление "
+            "в коллекцию идёт в фоне: бэкап, нарезка, теги, обложка, перенос, обновление LMS. "
+            "Решение «отклонить» по похожему альбому отклоняет кандидата.\n\n"
+            "Подтверждает только тот, кто взял кандидата; нужно право «Принимать "
+            "и отклонять кандидатов», для «заменить» — ещё «Удаление»."
+        ),
+        request=SelectionSerializer,
+        responses={
+            200: CandidateDetailSerializer,
+            400: OpenApiResponse(
+                ACCEPT_PROBLEMS,
+                description=(
+                    "Подтверждать рано или ошибка в наборе. Ключи — только те, где что-то "
+                    "не так: `parse_errors`, `artist`, `duplicate` — списки сообщений, "
+                    "`fields` — поля без значения: `field`, `track` (ID трека кандидата "
+                    "или null) и `message`. Ошибки самого набора — как у «Сохранить выбор»."
+                ),
+                examples=[
+                    OpenApiExample(
+                        "Не хватает выбора",
+                        value={
+                            "artist": [
+                                "Выберите исполнителя: существующего из словаря или нового."
+                            ],
+                            "fields": [
+                                {
+                                    "field": "track_title",
+                                    "track": 55,
+                                    "message": "Трек 1-03: выберите название — в файле его нет.",
+                                }
+                            ],
+                            "duplicate": [
+                                "В коллекции уже есть похожий альбом — решите: положить "
+                                "рядом, заменить, дополнить или отклонить."
+                            ],
+                        },
+                    )
+                ],
+            ),
+            401: NO_TOKEN,
+            403: _forbidden(EDIT_FORBIDDEN),
+            404: NOT_FOUND,
+            409: _conflict(EDIT_CONFLICT),
+        },
+    )
+    @action(detail=True, methods=["post"])
+    def accept(self, request: Request, pk: str) -> Response:
+        """Сохраняет итоговый набор и подтверждает кандидата."""
+        candidate = self.get_object()
+
+        def run(user: User) -> Candidate:
+            workflow.ensure_editable(candidate, user)
+            body = SelectionSerializer(data=request.data, context={"candidate": candidate})
+            body.is_valid(raise_exception=True)
+            # Набор — отдельно и первым: не прошла проверка — правки всё равно сохранены.
+            save_selection(candidate, user, body.selection())
+            return workflow.accept(candidate, user)
+
+        return self._transition(run, candidate)
+
+    @extend_schema(
+        summary="История кандидата",
+        description=(
+            "Записи журнала по кандидату, новые сверху: разбор, кто брал в работу, "
+            "что менял, чем закончилось. Доступно всем, кто видит Входящие."
+        ),
+        responses={200: HISTORY_PAGE, 401: NO_TOKEN, 403: NO_VIEW_RIGHT, 404: NOT_FOUND},
+    )
+    @action(detail=True, methods=["get"])
+    def history(self, request: Request, pk: str) -> Response:
+        """Отдаёт записи журнала по кандидату."""
+        candidate = self.get_object()
+        entries = JournalEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(Candidate), object_id=candidate.pk
+        ).select_related("user", "content_type")
+        # Свой пагинатор: у вьюсета он настроен на кандидатов, а здесь записи журнала.
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(entries, request, view=self) or []
+        return paginator.get_paginated_response(JournalEntrySerializer(page, many=True).data)
+
     def _transition(
         self, transition: Callable[[User], Candidate], candidate: Candidate
     ) -> Response:
@@ -491,7 +624,9 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
 
 
 def _refusal(error: workflow.TransitionError) -> Response:
-    """Ошибка перехода как ответ: не тот статус — 409, нет доступа — 403."""
+    """Ошибка перехода как ответ: рано — 400, не тот статус — 409, нет доступа — 403."""
+    if isinstance(error, workflow.NotReadyError):
+        return Response(error.problems, status=status.HTTP_400_BAD_REQUEST)
     forbidden = isinstance(error, workflow.NotAllowedError)
     code = status.HTTP_403_FORBIDDEN if forbidden else status.HTTP_409_CONFLICT
     return Response({"detail": str(error)}, status=code)

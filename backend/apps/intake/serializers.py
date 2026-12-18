@@ -16,7 +16,14 @@ from apps.intake.models import (
     Proposal,
     ProposalField,
 )
-from apps.intake.selection import ArtistChoice, DuplicateChoice, FieldChoice, Selection
+from apps.intake.selection import (
+    ArtistChoice,
+    DuplicateChoice,
+    FieldChoice,
+    Selection,
+    duplicate_problem,
+    edition_after,
+)
 
 # Своё значение должно поместиться в поле альбома или трека, куда оно потом ляжет.
 FIELD_MAX_LENGTH = {
@@ -321,40 +328,12 @@ class SelectionSerializer(serializers.Serializer[Any]):
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         """«Рядом» и «дополнить» не должны столкнуться с тем, что уже лежит в коллекции."""
         duplicate: DuplicateChoice | None = attrs.get("duplicate")
-        if duplicate is None or duplicate.album is None:
+        if duplicate is None:
             return attrs
         candidate: Candidate = self.context["candidate"]
-        album = duplicate.album
-        if duplicate.decision == DuplicateDecision.NEW_EDITION:
-            edition = _edition_after(candidate, attrs.get("fields", []))
-            same_edition = edition.strip().casefold() == album.edition.strip().casefold()
-            if same_edition and candidate.quality == album.quality:
-                raise serializers.ValidationError(
-                    {
-                        "duplicate": {
-                            "decision": [
-                                f"В коллекции уже есть «{album}» в том же издании и качестве "
-                                f"({album.quality or 'качество не указано'}) — задайте другое "
-                                "издание или выберите «Заменить»."
-                            ]
-                        }
-                    }
-                )
-        if duplicate.decision == DuplicateDecision.EXTEND:
-            discs = set(candidate.tracks.values_list("disc_number", flat=True))
-            overlap = discs & set(album.tracks.values_list("disc_number", flat=True))
-            if overlap:
-                listed = ", ".join(str(disc) for disc in sorted(overlap))
-                raise serializers.ValidationError(
-                    {
-                        "duplicate": {
-                            "decision": [
-                                f"Диски {listed} уже есть в «{album}» — «Дополнить» добавляет "
-                                "только недостающие диски."
-                            ]
-                        }
-                    }
-                )
+        edition = edition_after(candidate, attrs.get("fields", []))
+        if problem := duplicate_problem(candidate, duplicate, edition):
+            raise serializers.ValidationError({"duplicate": {"decision": [problem]}})
         return attrs
 
     def selection(self) -> Selection:
@@ -581,16 +560,3 @@ def _clean_value(field: str, value: str) -> str:
     if len(value) > limit:
         raise serializers.ValidationError({"value": [f"Не длиннее {limit} символов."]})
     return value
-
-
-def _edition_after(candidate: Candidate, fields: list[FieldChoice]) -> str:
-    """Каким будет издание кандидата после сохранения набора."""
-    for choice in fields:
-        if choice.field == ProposalField.EDITION and choice.track is None:
-            if choice.proposal is not None:
-                return choice.proposal.proposed_value
-            return choice.value or ""
-    selected = candidate.proposals.filter(
-        field=ProposalField.EDITION, track__isnull=True, is_selected=True
-    ).first()
-    return selected.proposed_value if selected else ""

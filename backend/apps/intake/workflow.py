@@ -10,12 +10,21 @@
 подтверждение, отклонение, повторный разбор.
 """
 
+from typing import Any
+
 from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
-from apps.intake.models import Candidate, CandidateStatus
+from apps.intake.issues import has_errors
+from apps.intake.models import (
+    Candidate,
+    CandidateStatus,
+    CandidateTrack,
+    DuplicateDecision,
+    ProposalField,
+)
 from apps.users.models import User
 
 # Из этих статусов отклонить и разобрать заново может любой с правом: кандидат
@@ -34,6 +43,19 @@ class WrongStatusError(TransitionError):
 
 class NotAllowedError(TransitionError):
     """Нет права или кандидат в работе у другого человека."""
+
+
+class NotReadyError(TransitionError):
+    """Подтверждать рано: чего-то не хватает. API отдаёт это как 400 по полям.
+
+    Attributes:
+        problems: Что не так — `parse_errors`, `artist`, `duplicate` (списки
+            сообщений) и `fields` (список `{field, track, message}`).
+    """
+
+    def __init__(self, problems: dict[str, list[Any]]) -> None:
+        super().__init__("Кандидата пока нельзя подтвердить.")
+        self.problems = problems
 
 
 def take(candidate: Candidate, user: User) -> Candidate:
@@ -228,6 +250,137 @@ def reject(candidate: Candidate, user: User, comment: str = "") -> Candidate:
 
     transaction.on_commit(lambda: move_rejected.delay(candidate.pk))
     return candidate
+
+
+def accept(candidate: Candidate, user: User) -> Candidate:
+    """Подтверждает кандидата: альбом ставится в очередь на добавление в коллекцию.
+
+    Подтверждение проверяет сохранённый выбор: нет ошибок разбора, выбран
+    исполнитель, у альбома и каждого трека есть название, по похожему альбому
+    коллекции принято решение. Решение «отклонить» по похожему альбому — то же
+    отклонение кандидата.
+
+    Args:
+        candidate: Кандидат в работе у этого человека.
+        user: Кто подтверждает.
+
+    Returns:
+        Кандидат в статусе «добавляется» — или «отклонён», если так решено
+        по похожему альбому.
+
+    Raises:
+        NotAllowedError: Нет права, кандидат у другого человека или «заменить»
+            без права «Удаление».
+        WrongStatusError: Кандидат уже не в работе.
+        NotReadyError: Не хватает выбора — что именно, в `problems`.
+    """
+    if not user.has_perm("intake.finish_candidate"):
+        raise NotAllowedError("Нет права принимать и отклонять кандидатов.")
+    with transaction.atomic():
+        # Строку держим до конца перехода: между проверкой и переходом её не вернут.
+        locked = (
+            Candidate.objects.select_for_update(of=("self",))
+            .select_related("taken_by", "chosen_artist", "duplicate_album")
+            .get(pk=candidate.pk)
+        )
+        ensure_editable(locked, user)
+        if locked.duplicate_decision == DuplicateDecision.REJECT:
+            album = locked.duplicate_album
+            comment = (
+                f"Такой альбом уже есть в коллекции: «{album}»."
+                if album
+                else "Такой альбом уже есть в коллекции."
+            )
+            rejected = reject(locked, user, comment)
+            candidate.refresh_from_db()
+            return rejected
+        if locked.duplicate_decision == DuplicateDecision.REPLACE and not user.has_perm(
+            "catalog.trash_album"
+        ):
+            raise NotAllowedError(
+                "Заменить альбом в коллекции может только тот, у кого есть право «Удаление»: "
+                "старый альбом уходит в корзину."
+            )
+        problems = _acceptance_problems(locked)
+        if problems:
+            raise NotReadyError(problems)
+        if not _move(locked, status=CandidateStatus.ADDING, finished_by=user):
+            raise WrongStatusError(_CHANGED)
+        record(
+            JournalAction.CANDIDATE_ACCEPT,
+            user=user,
+            target=locked,
+            message="Принят — альбом добавляется в коллекцию.",
+            details={
+                "duplicate_decision": locked.duplicate_decision,
+                "duplicate_album": locked.duplicate_album_id,
+            },
+        )
+        from apps.intake.tasks import add_to_collection
+
+        transaction.on_commit(lambda: add_to_collection.delay(candidate.pk))
+    candidate.refresh_from_db()
+    return candidate
+
+
+def _acceptance_problems(candidate: Candidate) -> dict[str, list[Any]]:
+    """Чего не хватает для подтверждения; пустой словарь — можно подтверждать."""
+    # Здесь, а не наверху: похожие альбомы и проверки решения тянут за собой этот модуль.
+    from apps.intake.collection import collection_albums
+    from apps.intake.selection import DuplicateChoice, duplicate_problem, edition_after
+
+    problems: dict[str, list[Any]] = {}
+    if has_errors(candidate.parse_errors):
+        problems["parse_errors"] = [
+            "Есть ошибки разбора — исправьте файлы и разберите кандидата заново."
+        ]
+
+    artist = candidate.chosen_artist
+    if artist is not None and artist.deleted_at is not None:
+        problems["artist"] = ["Выбранный исполнитель удалён из словаря — выберите другого."]
+    elif artist is None and not candidate.new_artist_name:
+        problems["artist"] = ["Выберите исполнителя: существующего из словаря или нового."]
+
+    if missing := _missing_titles(candidate):
+        problems["fields"] = missing
+
+    decision = candidate.duplicate_decision
+    if not decision:
+        if candidate.duplicate_album_id is not None or collection_albums(candidate):
+            problems["duplicate"] = [
+                "В коллекции уже есть похожий альбом — решите: положить рядом, заменить, "
+                "дополнить или отклонить."
+            ]
+    elif candidate.duplicate_album is None or candidate.duplicate_album.deleted_at is not None:
+        problems["duplicate"] = [
+            "Альбома, к которому относится решение, в коллекции больше нет — выберите заново."
+        ]
+    else:
+        choice = DuplicateChoice(decision, candidate.duplicate_album)
+        if problem := duplicate_problem(candidate, choice, edition_after(candidate, [])):
+            problems["duplicate"] = [problem]
+    return problems
+
+
+def _missing_titles(candidate: Candidate) -> list[dict[str, Any]]:
+    """Название альбома и каждого трека: выбранный вариант или непустое «как в файле»."""
+    proposals = list(candidate.proposals.all())
+    required: list[tuple[str, CandidateTrack | None]] = [(ProposalField.ALBUM, None)]
+    required += [(ProposalField.TRACK_TITLE, track) for track in candidate.tracks.all()]
+    missing = []
+    for field, track in required:
+        track_id = track.pk if track else None
+        own = [p for p in proposals if p.field == field and p.track_id == track_id]
+        # «Как в файле» годится, только если в файле что-то есть.
+        if any(p.is_selected for p in own) or any(p.current_value.strip() for p in own):
+            continue
+        if track is None:
+            message = "Выберите название альбома — в файлах его нет."
+        else:
+            number = f"{track.track_number:02}" if track.track_number else "??"
+            message = f"Трек {track.disc_number}-{number}: выберите название — в файле его нет."
+        missing.append({"field": field, "track": track_id, "message": message})
+    return missing
 
 
 def _ensure_own_or_open(candidate: Candidate, user: User, action: str) -> None:
