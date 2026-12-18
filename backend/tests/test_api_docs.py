@@ -29,4 +29,4 @@ def test_schema_version_comes_from_pyproject(client):
 
     schema = client.get("/api/schema/", HTTP_ACCEPT="application/json").json()
 
-    assert schema["info"]["version"] == version == "0.2.0"
+    assert schema["info"]["version"] == version
