@@ -1,0 +1,311 @@
+{
+ "id": "1d78017f-eeca-45ab-9bf2-681b67dfd464",
+ "title": "Risk",
+ "date": "1999-08-18",
+ "country": "JP",
+ "artist-credit": [
+  {
+   "name": "Megadeth",
+   "joinphrase": "",
+   "artist": {
+    "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+    "name": "Megadeth",
+    "disambiguation": ""
+   }
+  }
+ ],
+ "release-group": {
+  "id": "49e5d092-0e76-3d60-a994-160a50bd2b7e",
+  "title": "Risk",
+  "first-release-date": "1999-08-18",
+  "genres": [
+   {
+    "name": "alternative metal",
+    "count": 2
+   },
+   {
+    "name": "alternative rock",
+    "count": 2
+   },
+   {
+    "name": "hard rock",
+    "count": 5
+   },
+   {
+    "name": "heavy metal",
+    "count": 9
+   },
+   {
+    "name": "metal",
+    "count": 5
+   },
+   {
+    "name": "rock",
+    "count": 4
+   },
+   {
+    "name": "techno",
+    "count": 1
+   }
+  ]
+ },
+ "genres": [
+  {
+   "name": "alternative rock",
+   "count": 1
+  },
+  {
+   "name": "hard rock",
+   "count": 1
+  },
+  {
+   "name": "heavy metal",
+   "count": 1
+  },
+  {
+   "name": "metal",
+   "count": 1
+  },
+  {
+   "name": "rock",
+   "count": 1
+  }
+ ],
+ "label-info": [
+  {
+   "catalog-number": "TOCP-65272",
+   "label": {
+    "name": "Capitol Records"
+   }
+  }
+ ],
+ "media": [
+  {
+   "position": 1,
+   "format": "CD",
+   "tracks": [
+    {
+     "position": 1,
+     "number": "1",
+     "title": "Insomnia",
+     "length": 274266,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "number": "2",
+     "title": "Prince of Darkness",
+     "length": 385733,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 3,
+     "number": "3",
+     "title": "Enter the Arena",
+     "length": 52466,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 4,
+     "number": "4",
+     "title": "Crush ’Em",
+     "length": 297733,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 5,
+     "number": "5",
+     "title": "Breadline",
+     "length": 264266,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 6,
+     "number": "6",
+     "title": "The Doctor Is Calling",
+     "length": 340493,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 7,
+     "number": "7",
+     "title": "I’ll Be There",
+     "length": 260173,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 8,
+     "number": "8",
+     "title": "Wanderlust",
+     "length": 322000,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 9,
+     "number": "9",
+     "title": "Ecstasy",
+     "length": 268066,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 10,
+     "number": "10",
+     "title": "Seven",
+     "length": 300626,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 11,
+     "number": "11",
+     "title": "Time: The Beginning",
+     "length": 184466,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 12,
+     "number": "12",
+     "title": "Time: The End",
+     "length": 176466,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    },
+    {
+     "position": 13,
+     "number": "13",
+     "title": "Duke Nukem Theme",
+     "length": 233266,
+     "artist-credit": [
+      {
+       "name": "Megadeth",
+       "joinphrase": "",
+       "artist": {
+        "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+        "name": "Megadeth",
+        "disambiguation": ""
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

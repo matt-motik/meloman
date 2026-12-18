@@ -1,0 +1,41 @@
+{
+ "count": 1,
+ "releases": [
+  {
+   "id": "1d78017f-eeca-45ab-9bf2-681b67dfd464",
+   "score": 100,
+   "title": "Risk",
+   "artist-credit": [
+    {
+     "name": "Megadeth",
+     "joinphrase": "",
+     "artist": {
+      "id": "a9044915-8be3-4c7e-b11f-9e2d2ea0a91e",
+      "name": "Megadeth",
+      "disambiguation": ""
+     }
+    }
+   ],
+   "release-group": {
+    "id": "49e5d092-0e76-3d60-a994-160a50bd2b7e"
+   },
+   "date": "1999-08-18",
+   "country": "JP",
+   "label-info": [
+    {
+     "catalog-number": "TOCP-65272",
+     "label": {
+      "name": "Capitol Records"
+     }
+    }
+   ],
+   "track-count": 13,
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 13
+    }
+   ]
+  }
+ ]
+}

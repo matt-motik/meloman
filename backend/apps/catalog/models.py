@@ -1,11 +1,18 @@
-from typing import Self
+from typing import Any, Self
 
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
 
+from apps.catalog.keys import artist_key
 from apps.core.models import TimeStampedModel
+
+
+def trigram_index(field: str, name: str) -> GinIndex:
+    """Триграммный индекс по полю без учёта регистра — для поиска похожих имён."""
+    return GinIndex(OpClass(Lower(field), name="gin_trgm_ops"), name=name)
 
 
 class TrashQuerySet[M: models.Model](models.QuerySet[M]):
@@ -21,11 +28,41 @@ class TrashQuerySet[M: models.Model](models.QuerySet[M]):
 
 
 class AudioFormat(models.TextChoices):
-    """Поддерживаемые форматы аудиофайлов."""
+    """Поддерживаемые форматы аудиофайлов. Подпись идёт и в запись качества: «WV 24-96»."""
 
     FLAC = "flac", "FLAC"
-    DSF = "dsf", "DSF"
+    ALAC = "alac", "ALAC"
     WAV = "wav", "WAV"
+    AIFF = "aiff", "AIFF"
+    APE = "ape", "APE"
+    WAVPACK = "wv", "WV"
+    DSF = "dsf", "DSF"
+    DFF = "dff", "DFF"
+    MP3 = "mp3", "MP3"
+    AAC = "aac", "AAC"
+    VORBIS = "ogg", "OGG"
+    OPUS = "opus", "Opus"
+
+
+DSD_FORMATS = frozenset({AudioFormat.DSF, AudioFormat.DFF})
+LOSSY_FORMATS = frozenset({AudioFormat.MP3, AudioFormat.AAC, AudioFormat.VORBIS, AudioFormat.OPUS})
+
+
+def quality_label(
+    audio_format: str, sample_rate: int, bit_depth: int | None, bitrate: int | None
+) -> str:
+    """Качество в записи для имени папки: «FLAC 16-44», «DSD64», «MP3 320».
+
+    Частота округляется до целых килогерц: 44,1 кГц — «44», 88,2 кГц — «88».
+    """
+    if audio_format in DSD_FORMATS:
+        # DSD64 — 64 × 44 100 Гц, DSD128 — вдвое больше и так далее.
+        return f"DSD{sample_rate // 44_100}"
+    name = AudioFormat(audio_format).label
+    if audio_format in LOSSY_FORMATS:
+        return f"{name} {bitrate}" if bitrate else name
+    khz = sample_rate // 1000
+    return f"{name} {bit_depth}-{khz}" if bit_depth else f"{name} {khz}"
 
 
 class AudioProperties(models.Model):
@@ -35,6 +72,9 @@ class AudioProperties(models.Model):
     format = models.CharField("формат", max_length=10, choices=AudioFormat)
     sample_rate = models.PositiveIntegerField("частота дискретизации, Гц")
     bit_depth = models.PositiveSmallIntegerField("разрядность", null=True, blank=True)
+    bitrate = models.PositiveIntegerField(
+        "битрейт, кбит/с", null=True, blank=True, help_text="Только для форматов со сжатием."
+    )
     channels = models.PositiveSmallIntegerField("каналы", default=2)
     file_size = models.PositiveBigIntegerField("размер файла, байт")
     cue_start_ms = models.PositiveIntegerField("начало в образе, мс", null=True, blank=True)
@@ -48,13 +88,10 @@ class AudioProperties(models.Model):
 
     @property
     def quality(self) -> str:
-        """Качество в привычной записи: «16/44.1», «24/96», «DSD64»."""
-        if self.sample_rate is None:
+        """Качество файла: «FLAC 24-96», «DSD64», «MP3 320»."""
+        if self.sample_rate is None or not self.format:
             return ""
-        if self.format == AudioFormat.DSF:
-            # DSD64 — 64 × 44 100 Гц, DSD128 — вдвое больше и так далее.
-            return f"DSD{self.sample_rate // 44_100}"
-        return f"{self.bit_depth}/{self.sample_rate / 1000:g}"
+        return quality_label(self.format, self.sample_rate, self.bit_depth, self.bitrate)
 
     @property
     def duration(self) -> str:
@@ -76,6 +113,13 @@ class Artist(TimeStampedModel):
     """
 
     name = models.CharField("имя", max_length=255)
+    name_key = models.CharField(
+        "ключ имени",
+        max_length=255,
+        editable=False,
+        db_index=True,
+        help_text="Имя для поиска в словаре: «The Beatles» → «beatles».",
+    )
     disambiguation = models.CharField("уточнение", max_length=255, blank=True)
     sort_name = models.CharField(
         "имя для сортировки",
@@ -93,6 +137,7 @@ class Artist(TimeStampedModel):
         verbose_name_plural = "исполнители"
         permissions = [("merge_artist", "Объединять исполнителей")]
         ordering = ["name"]
+        indexes = [trigram_index("name", "catalog_artist_name_trgm")]
         constraints = [
             models.UniqueConstraint(
                 Lower("name"), "disambiguation", name="catalog_artist_unique_name"
@@ -104,6 +149,11 @@ class Artist(TimeStampedModel):
             return f"{self.name} ({self.disambiguation})"
         return self.name
 
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Сохраняет исполнителя, пересчитывая ключ имени."""
+        _update_name_key(self, kwargs)
+        super().save(*args, **kwargs)
+
 
 class ArtistAlias(models.Model):
     """Другое написание имени исполнителя, которое разбор сразу узнаёт."""
@@ -112,12 +162,20 @@ class ArtistAlias(models.Model):
         Artist, verbose_name="исполнитель", on_delete=models.CASCADE, related_name="aliases"
     )
     name = models.CharField("вариант написания", max_length=255)
+    name_key = models.CharField(
+        "ключ имени",
+        max_length=255,
+        editable=False,
+        db_index=True,
+        help_text="Вариант написания для поиска в словаре.",
+    )
     created_at = models.DateTimeField("создан", auto_now_add=True)
 
     class Meta:
         verbose_name = "псевдоним исполнителя"
         verbose_name_plural = "псевдонимы исполнителей"
         ordering = ["name"]
+        indexes = [trigram_index("name", "catalog_alias_name_trgm")]
         constraints = [
             models.UniqueConstraint(Lower("name"), name="catalog_alias_unique_name"),
         ]
@@ -125,12 +183,25 @@ class ArtistAlias(models.Model):
     def __str__(self) -> str:
         return self.name
 
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Сохраняет псевдоним, пересчитывая ключ имени."""
+        _update_name_key(self, kwargs)
+        super().save(*args, **kwargs)
+
+
+def _update_name_key(instance: Artist | ArtistAlias, save_kwargs: dict[str, Any]) -> None:
+    # Ключ следует за именем и в частичном сохранении: save(update_fields=["name"]).
+    instance.name_key = artist_key(instance.name)
+    update_fields = save_kwargs.get("update_fields")
+    if update_fields is not None and "name" in update_fields:
+        save_kwargs["update_fields"] = {*update_fields, "name_key"}
+
 
 class Album(TimeStampedModel):
     """Альбом в коллекции.
 
-    Одинаковые альбомы различаются изданием. Пока альбом в корзине, место
-    в коллекции свободно: его можно заменить новым изданием с тем же названием.
+    Одинаковые альбомы различаются изданием и качеством. Пока альбом в корзине,
+    место в коллекции свободно: его можно заменить новым изданием с тем же названием.
     """
 
     artist = models.ForeignKey(
@@ -142,9 +213,33 @@ class Album(TimeStampedModel):
         null=True,
         blank=True,
         validators=[MinValueValidator(1000), MaxValueValidator(2100)],
+        help_text="Год первого издания: по нему альбом стоит в хронологии исполнителя.",
     )
     genre = models.CharField("жанр", max_length=100, blank=True, db_index=True)
-    edition = models.CharField("издание", max_length=255, blank=True)
+    edition = models.CharField(
+        "издание",
+        max_length=255,
+        blank=True,
+        help_text="Например, «2004, Capitol, EU, Remastered».",
+    )
+    release_year = models.PositiveSmallIntegerField(
+        "год издания",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1000), MaxValueValidator(2100)],
+        help_text="Год этого издания: ремастера, переиздания.",
+    )
+    country = models.CharField(
+        "страна издания",
+        max_length=2,
+        blank=True,
+        help_text="Код MusicBrainz: JP, US, XE (Европа).",
+    )
+    label = models.CharField("лейбл", max_length=255, blank=True)
+    catalog_number = models.CharField("каталожный номер", max_length=100, blank=True)
+    quality = models.CharField(
+        "качество", max_length=30, blank=True, help_text="По файлам: «FLAC 24-96», «DSD64»."
+    )
     disc_total = models.PositiveSmallIntegerField("дисков всего", null=True, blank=True)
     musicbrainz_release_id = models.UUIDField("MusicBrainz ID релиза", null=True, blank=True)
     path = models.CharField("папка", max_length=1000, unique=True)
@@ -179,18 +274,29 @@ class Album(TimeStampedModel):
             ("purge_trash", "Окончательно очищать корзину"),
         ]
         ordering = ["year", "title"]
-        indexes = [models.Index(fields=["artist", "year"], name="catalog_album_artist_year")]
+        indexes = [
+            models.Index(fields=["artist", "year"], name="catalog_album_artist_year"),
+            trigram_index("title", "catalog_album_title_trgm"),
+        ]
         constraints = [
+            # Качество — часть уникальности: FLAC 16-44 и 24-192 одного издания
+            # могут лежать рядом.
             models.UniqueConstraint(
                 "artist",
                 Lower("title"),
                 "edition",
+                "quality",
                 condition=models.Q(deleted_at__isnull=True),
                 name="catalog_album_unique_active",
             ),
             models.CheckConstraint(
                 condition=models.Q(year__isnull=True) | models.Q(year__range=(1000, 2100)),
                 name="catalog_album_year_range",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(release_year__isnull=True)
+                | models.Q(release_year__range=(1000, 2100)),
+                name="catalog_album_release_year_range",
             ),
         ]
 

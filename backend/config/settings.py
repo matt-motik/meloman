@@ -9,6 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import environ
+from celery.schedules import crontab
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -32,6 +33,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "django_filters",
@@ -75,9 +77,9 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# По умолчанию SQLite. Для поиска похожих имён (pg_trgm) нужен PostgreSQL.
+# Только PostgreSQL: поиск похожих имён держится на расширении pg_trgm.
 DATABASES = {
-    "default": env.db_url("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
+    "default": env.db_url("DATABASE_URL", default="postgres:///meloman"),
 }
 
 AUTH_USER_MODEL = "users.User"
@@ -123,6 +125,36 @@ SIMPLE_JWT = {
 
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
+REDIS_URL = env.str("REDIS_URL", default="redis://localhost:6379/0")
+
+# Один кэш на веб и воркеры: сброс кэша настроек сразу виден всем процессам.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_URL,
+    },
+}
+
+CELERY_BROKER_URL = REDIS_URL
+CELERY_TIMEZONE = TIME_ZONE
+# Результаты задач никто не читает: итоги сканирования пишутся в журнал.
+CELERY_TASK_IGNORE_RESULT = True
+CELERY_BEAT_SCHEDULE = {
+    # Интервал сканирования хранится в настройках сервиса и меняется без
+    # перезапуска, поэтому beat раз в минуту спрашивает, не пора ли.
+    "scan-tick": {"task": "apps.intake.tasks.scan_tick", "schedule": 60.0},
+    "flush-expired-tokens": {
+        "task": "apps.users.tasks.flush_expired_tokens",
+        "schedule": crontab(hour=4, minute=0),
+    },
+}
+
+MUSICBRAINZ_ENABLED = env.bool("MUSICBRAINZ_ENABLED", default=True)
+MUSICBRAINZ_URL = env.str("MUSICBRAINZ_URL", default="https://musicbrainz.org/ws/2/")
+MUSICBRAINZ_CONTACT = env.str(
+    "MUSICBRAINZ_CONTACT", default="https://github.com/matt-motik/meloman"
+)
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Meloman API",
     "DESCRIPTION": (
@@ -132,6 +164,34 @@ SPECTACULAR_SETTINGS = {
         "`POST /api/v1/auth/token/` и нажмите Authorize."
     ),
     "VERSION": VERSION,
+    # Одно перечисление в карточке кандидата и в наборе выбора — одна схема.
+    "ENUM_NAME_OVERRIDES": {"DuplicateDecisionEnum": "apps.intake.models.DuplicateDecision"},
+    # Порядок разделов в Swagger — как идёт работа с сервисом.
+    "TAGS": [
+        {"name": "Авторизация"},
+        {"name": "Профиль"},
+        {
+            "name": "Входящие",
+            "description": (
+                "Сканирование Incoming и приёмка альбомов.\n\n"
+                "Статусы кандидата и переходы:\n\n"
+                "```\n"
+                "new → analyzing → ready | error          разбор\n"
+                "ready → in_progress                      взять в работу\n"
+                "in_progress → ready                      вернуть в очередь\n"
+                "in_progress → adding → accepted          подтвердить → альбом в коллекции\n"
+                "adding → in_progress                     добавление не удалось\n"
+                "ready | error | in_progress → rejected   отклонить\n"
+                "ready | error | in_progress → new        разобрать заново\n"
+                "```\n\n"
+                "Пока кандидат в работе, правит его только тот, кто взял."
+            ),
+        },
+        {"name": "Медиатека"},
+        {"name": "Журнал"},
+        {"name": "Пользователи"},
+        {"name": "Настройки"},
+    ],
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
     "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},

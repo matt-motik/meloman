@@ -19,15 +19,22 @@ def assert_integrity_error(create):
 
 
 class TestCandidate:
-    def test_in_progress_requires_owner(self):
-        assert_integrity_error(lambda: CandidateFactory.create(status=CandidateStatus.IN_PROGRESS))
+    @pytest.mark.parametrize("owned", [CandidateStatus.IN_PROGRESS, CandidateStatus.ADDING])
+    def test_owned_status_requires_owner(self, owned):
+        assert_integrity_error(lambda: CandidateFactory.create(status=owned))
 
-    def test_in_progress_with_owner(self):
-        candidate = CandidateFactory.create(
-            status=CandidateStatus.IN_PROGRESS, taken_by=UserFactory.create()
-        )
+    @pytest.mark.parametrize("owned", [CandidateStatus.IN_PROGRESS, CandidateStatus.ADDING])
+    def test_owned_status_with_owner(self, owned):
+        candidate = CandidateFactory.create(status=owned, taken_by=UserFactory.create())
 
         assert candidate.taken_by is not None
+
+    def test_candidate_being_added_blocks_folder(self):
+        CandidateFactory.create(
+            path="Beatles/Help!", status=CandidateStatus.ADDING, taken_by=UserFactory.create()
+        )
+
+        assert_integrity_error(lambda: CandidateFactory.create(path="Beatles/Help!"))
 
     def test_two_open_candidates_for_same_folder_rejected(self):
         CandidateFactory.create(path="Beatles/Help!")
@@ -50,6 +57,12 @@ class TestCandidate:
 
     def test_confidence_over_100_rejected(self):
         assert_integrity_error(lambda: CandidateFactory.create(confidence=101))
+
+    def test_new_candidate_has_no_failed_attempts(self):
+        candidate = CandidateFactory.create()
+
+        assert candidate.analysis_attempts == 0
+        assert candidate.musicbrainz_releases == []
 
     def test_str(self):
         assert str(CandidateFactory.build(path="Beatles/Help!")) == "Beatles/Help!"
@@ -86,7 +99,7 @@ class TestCandidateTrack:
     def test_quality_from_audio_properties(self):
         track = CandidateTrackFactory.build(bit_depth=24, sample_rate=96_000)
 
-        assert track.quality == "24/96"
+        assert track.quality == "FLAC 24-96"
 
     def test_str(self):
         track = CandidateTrackFactory.build(disc_number=1, track_number=7, path="a/07.flac")
@@ -103,14 +116,28 @@ class TestProposal:
     def test_track_field_requires_track(self):
         assert_integrity_error(lambda: ProposalFactory.create(field=ProposalField.TRACK_TITLE))
 
-    def test_album_field_must_not_have_track(self):
+    @pytest.mark.parametrize("field", [ProposalField.ARTIST, ProposalField.CATALOG_NUMBER])
+    def test_album_field_must_not_have_track(self, field):
         track = CandidateTrackFactory.create()
 
         assert_integrity_error(
-            lambda: ProposalFactory.create(
-                candidate=track.candidate, track=track, field=ProposalField.ARTIST
-            )
+            lambda: ProposalFactory.create(candidate=track.candidate, track=track, field=field)
         )
+
+    def test_edition_fields_belong_to_album(self):
+        candidate = CandidateFactory.create()
+        for field, value in [
+            (ProposalField.EDITION, "Japan, TOCP-65272"),
+            (ProposalField.RELEASE_YEAR, "1999"),
+            (ProposalField.COUNTRY, "JP"),
+            (ProposalField.LABEL, "Toshiba EMI"),
+            (ProposalField.CATALOG_NUMBER, "TOCP-65272"),
+        ]:
+            ProposalFactory.create(
+                candidate=candidate, field=field, proposed_value=value, source=ProposalSource.FOLDER
+            )
+
+        assert candidate.proposals.filter(track__isnull=True).count() == 5
 
     def test_several_variants_of_one_field(self):
         candidate = CandidateFactory.create()

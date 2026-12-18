@@ -34,6 +34,7 @@ class CandidateAdmin(admin.ModelAdmin):
         "status",
         "detected_artist",
         "detected_album",
+        "quality",
         "confidence",
         "taken_by",
         "created_at",
@@ -44,11 +45,12 @@ class CandidateAdmin(admin.ModelAdmin):
     autocomplete_fields = (
         "taken_by",
         "finished_by",
+        "chosen_artist",
         "duplicate_album",
         "duplicate_candidate",
         "album",
     )
-    readonly_fields = ("fingerprint", "created_at", "updated_at")
+    readonly_fields = ("fingerprint", "analysis_attempts", "created_at", "updated_at")
     inlines = (CandidateTrackInline, ProposalInline)
 
 
