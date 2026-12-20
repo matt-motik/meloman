@@ -3,12 +3,14 @@ from typing import Any
 
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
-from rest_framework.reverse import reverse
 
+from apps.audio.preview import audio_url
 from apps.catalog.models import Album, Artist
+from apps.core.pictures import picture_url
 from apps.intake.artists import find_in_dictionary, find_similar_artists
 from apps.intake.chosen import chosen_album
 from apps.intake.collection import collection_albums
+from apps.intake.covers import preview_file
 from apps.intake.issues import IssueLevel
 from apps.intake.models import (
     TRACK_FIELDS,
@@ -88,7 +90,13 @@ class ScanStateSerializer(serializers.Serializer[Any]):
 class IssueSerializer(serializers.Serializer[Any]):
     """Ошибка или предупреждение разбора."""
 
-    level = serializers.ChoiceField(choices=[level.value for level in IssueLevel])
+    level = serializers.ChoiceField(
+        choices=[level.value for level in IssueLevel],
+        help_text=(
+            "`error` — кандидат не разобран, пока ошибку не устранят; "
+            "`warning` — разбор идёт дальше, но стоит посмотреть."
+        ),
+    )
     code = serializers.CharField(help_text="Код — список и пояснения в описании метода.")
     message = serializers.CharField(help_text="Сообщение для человека.")
     path = serializers.CharField(help_text="Файл или папка относительно Incoming.")
@@ -372,7 +380,9 @@ class SelectionSerializer(serializers.Serializer[Any]):
 class CandidateSerializer(serializers.ModelSerializer[Candidate]):
     """Кандидат в очереди Входящих."""
 
-    status_display = serializers.CharField(source="get_status_display")
+    status_display = serializers.CharField(
+        source="get_status_display", help_text="Название статуса по-русски, для показа."
+    )
     track_count = serializers.IntegerField(help_text="Сколько треков нашёл разбор.")
     error_count = serializers.SerializerMethodField(help_text="Ошибок разбора.")
     warning_count = serializers.SerializerMethodField(help_text="Предупреждений разбора.")
@@ -415,8 +425,12 @@ class CandidateSerializer(serializers.ModelSerializer[Candidate]):
 class ProposalSerializer(serializers.ModelSerializer[Proposal]):
     """Вариант значения поля от одного источника."""
 
-    field_display = serializers.CharField(source="get_field_display")
-    source_display = serializers.CharField(source="get_source_display")
+    field_display = serializers.CharField(
+        source="get_field_display", help_text="Название поля по-русски, для показа."
+    )
+    source_display = serializers.CharField(
+        source="get_source_display", help_text="Название источника по-русски, для показа."
+    )
 
     class Meta:
         model = Proposal
@@ -438,6 +452,13 @@ class CandidateTrackSerializer(serializers.ModelSerializer[CandidateTrack]):
 
     duration = serializers.CharField(help_text="Длительность для человека: «3:25».")
     quality = serializers.CharField(help_text="«FLAC 16-44», «DSD64», «MP3 320».")
+    playable = serializers.BooleanField(
+        read_only=True,
+        help_text="Играет ли браузер этот формат: ALAC, AIFF, APE, WavPack и DSD — нет.",
+    )
+    audio_url = serializers.SerializerMethodField(
+        help_text="Ссылка для тега `<audio>`, действует 2 часа. Пусто, если формат не играет."
+    )
     proposals = ProposalSerializer(many=True, help_text="Варианты названия, исполнителя, жанра.")
 
     class Meta:
@@ -451,10 +472,17 @@ class CandidateTrackSerializer(serializers.ModelSerializer[CandidateTrack]):
             "duration",
             "format",
             "quality",
+            "playable",
+            "audio_url",
             "cue_start_ms",
             "cue_end_ms",
             "proposals",
         )
+
+    @extend_schema_field(serializers.URLField(allow_null=True))
+    def get_audio_url(self, track: CandidateTrack) -> str | None:
+        """Ссылка на прослушивание; без запроса в контексте её не построить."""
+        return audio_url(self.context.get("request"), track)
 
 
 class ReleaseVariantSerializer(serializers.Serializer[Any]):
@@ -468,8 +496,8 @@ class ReleaseVariantSerializer(serializers.Serializer[Any]):
     # `label` есть и у самого Field — для mypy это переопределение, DRF это не мешает.
     label = serializers.CharField()  # type: ignore[assignment]
     catalog_number = serializers.CharField()
-    track_count = serializers.IntegerField()
-    disc_count = serializers.IntegerField()
+    track_count = serializers.IntegerField(help_text="Треков на всех дисках.")
+    disc_count = serializers.IntegerField(help_text="Сколько дисков.")
     media = serializers.CharField(help_text="Носитель: «CD», «2×CD», «Digital Media».")
 
 
@@ -490,12 +518,12 @@ class CollectionAlbumSerializer(serializers.Serializer[Any]):
     artist = serializers.CharField()
     title = serializers.CharField()
     year = serializers.IntegerField(allow_null=True, help_text="Год первого издания.")
-    edition = serializers.CharField()
+    edition = serializers.CharField(help_text="Издание: «2004, Capitol, EU, Remastered».")
     release_year = serializers.IntegerField(allow_null=True, help_text="Год этого издания.")
     country = serializers.CharField()
     label = serializers.CharField()  # type: ignore[assignment]
     catalog_number = serializers.CharField()
-    quality = serializers.CharField()
+    quality = serializers.CharField(help_text="Качество по файлам: «FLAC 24-96», «DSD64».")
     path = serializers.CharField(help_text="Папка относительно Collection.")
     similarity = serializers.FloatField(help_text="Сходство названий, 0–1.")
     same_release = serializers.BooleanField(help_text="Тот же релиз MusicBrainz, что отмечен.")
@@ -506,8 +534,9 @@ class CandidateCoverSerializer(serializers.ModelSerializer[CandidateCover]):
 
     preview_url = serializers.SerializerMethodField(
         help_text=(
-            "Картинка для показа: у Cover Art Archive — его адрес, у остальных — метод "
-            "просмотра обложки (для него нужен токен, как и для остальных методов)."
+            "Картинка для показа: у Cover Art Archive — его адрес, у остальных — ссылка на "
+            "уменьшенную копию, которая открывается в `<img>` без токена и не меняется, пока "
+            "файл тот же."
         )
     )
 
@@ -540,10 +569,11 @@ class CandidateCoverSerializer(serializers.ModelSerializer[CandidateCover]):
         """Адрес картинки для показа."""
         if cover.source == CoverSource.COVERARTARCHIVE:
             return cover.preview_url
-        return reverse(
+        return picture_url(
+            self.context["request"],
             "candidate-cover",
-            kwargs={"pk": cover.candidate_id, "cover_id": cover.pk},
-            request=self.context["request"],
+            {"pk": cover.candidate_id, "cover_id": cover.pk},
+            preview_file(cover),
         )
 
 
@@ -554,9 +584,15 @@ class CandidateDetailSerializer(CandidateSerializer):
     и коллекция меняются, сохранённый список быстро устарел бы.
     """
 
-    parse_errors = IssueSerializer(many=True)
+    parse_errors = IssueSerializer(
+        many=True,
+        help_text="Ошибки и предупреждения разбора; коды — в описании метода «Карточка кандидата».",
+    )
     proposals = serializers.SerializerMethodField(help_text="Варианты полей альбома.")
-    tracks = CandidateTrackSerializer(many=True)
+    tracks = CandidateTrackSerializer(
+        many=True,
+        help_text="Треки по дискам и номерам; у образа с CUE несколько треков из одного файла.",
+    )
     covers = CandidateCoverSerializer(
         many=True,
         help_text=(
@@ -564,9 +600,15 @@ class CandidateDetailSerializer(CandidateSerializer):
             "из Cover Art Archive. Выбрана не больше чем одна."
         ),
     )
-    musicbrainz_releases = ReleaseVariantSerializer(many=True)
-    similar_artists = serializers.SerializerMethodField()
-    collection_albums = serializers.SerializerMethodField()
+    musicbrainz_releases = ReleaseVariantSerializer(
+        many=True, help_text="Издания MusicBrainz, найденные при разборе или своим поиском."
+    )
+    similar_artists = serializers.SerializerMethodField(
+        help_text="Исполнители словаря, похожие на исполнителя кандидата."
+    )
+    collection_albums = serializers.SerializerMethodField(
+        help_text="Альбомы этого исполнителя в коллекции: все издания и качества."
+    )
     chosen_artist = ArtistRefSerializer(
         allow_null=True, help_text="Выбранный существующий исполнитель словаря."
     )
@@ -599,7 +641,25 @@ class CandidateDetailSerializer(CandidateSerializer):
             "duplicate_decision",
             "finished_at",
             "resolution_comment",
+            "trash_path",
+            "album",
         )
+        extra_kwargs = {
+            "album": {
+                "read_only": True,
+                "help_text": (
+                    "ID альбома, которым кандидат стал в коллекции. Пусто, пока кандидат не принят."
+                ),
+            },
+            "trash_path": {
+                "read_only": True,
+                "help_text": (
+                    "Куда перенесена папка отклонённого кандидата, относительно корзины, например "
+                    "`rejected/Artist - Album`. Пусто, пока кандидат не отклонён, и если "
+                    "переносить было нечего."
+                ),
+            },
+        }
 
     @extend_schema_field(ProposalSerializer(many=True))
     def get_proposals(self, candidate: Candidate) -> list[dict[str, Any]]:

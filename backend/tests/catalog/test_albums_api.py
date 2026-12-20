@@ -1,11 +1,16 @@
+import io
+import os
 import uuid
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.utils import timezone
+from PIL import Image
 from rest_framework import status
 
 from apps.catalog.models import AudioFormat
 from apps.core.models import ServiceSettings
+from apps.core.pictures import CACHE_CONTROL, DENIED, signer
 from apps.intake.covers import COVER_FILE
 from apps.users.roles import Role
 from tests.factories import AlbumFactory, ArtistFactory, TrackFactory
@@ -48,7 +53,7 @@ def put_cover(collection, album, content=None):
 
 
 class TestList:
-    def test_format(self, api):
+    def test_format(self, api, collection):
         artist = ArtistFactory.create(name="Beck", disambiguation="американский музыкант")
         album = AlbumFactory.create(
             artist=artist,
@@ -60,10 +65,13 @@ class TestList:
             has_cover=True,
         )
         TrackFactory.create_batch(3, album=album)
+        put_cover(collection, album)
 
         item = results(api.get(ALBUMS))[0]
 
         assert item.pop("created_at")
+        assert item.pop("cover_url").startswith(f"http://testserver{ALBUMS}{album.pk}/cover/?sign=")
+        assert item.pop("thumb_url").startswith(f"http://testserver{ALBUMS}{album.pk}/thumb/?sign=")
         assert item == {
             "id": album.pk,
             "artist": {
@@ -77,7 +85,6 @@ class TestList:
             "edition": "1996, DGC, US",
             "quality": "FLAC 16-44",
             "track_count": 3,
-            "has_cover": True,
         }
 
     def test_pagination(self, api):
@@ -241,7 +248,7 @@ class TestOrdering:
 
 
 class TestCard:
-    def test_edition_and_discs(self, make_user, client_for):
+    def test_edition_and_discs(self, make_user, client_for, collection):
         user = make_user(Role.LISTENER, username="anna")
         artist = ArtistFactory.create(name="The Beatles")
         mb_id = uuid.uuid4()
@@ -281,11 +288,15 @@ class TestCard:
             bit_depth=24,
         )
 
+        put_cover(collection, album)
+
         response = client_for(user).get(f"{ALBUMS}{album.pk}/")
 
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert data.pop("created_at")
+        assert data.pop("cover_url").startswith(f"http://testserver{ALBUMS}{album.pk}/cover/?sign=")
+        assert data.pop("thumb_url").startswith(f"http://testserver{ALBUMS}{album.pk}/thumb/?sign=")
         discs = data.pop("discs")
         assert data == {
             "id": album.pk,
@@ -296,7 +307,6 @@ class TestCard:
             "edition": "2018, Apple, EU, Remastered",
             "quality": "FLAC 24-96",
             "track_count": 3,
-            "has_cover": True,
             "release_year": 2018,
             "country": "XE",
             "label": "Apple",
@@ -311,7 +321,11 @@ class TestCard:
             (1, [first.pk, last.pk]),
             (2, [second.pk]),
         ]
-        assert discs[0]["tracks"][0] == {
+        track = discs[0]["tracks"][0]
+        assert track.pop("audio_url").startswith(
+            f"http://testserver/api/v1/tracks/{first.pk}/audio/?sign="
+        )
+        assert track == {
             "id": first.pk,
             "track_number": 1,
             "title": "Back in the U.S.S.R.",
@@ -321,6 +335,7 @@ class TestCard:
             "duration": "2:43",
             "format": "flac",
             "quality": "FLAC 24-96",
+            "playable": True,
         }
 
     def test_album_without_tracks_and_author(self, api):
@@ -338,40 +353,224 @@ class TestCard:
         assert api.get(f"{ALBUMS}{album.pk}/").status_code == status.HTTP_404_NOT_FOUND
 
 
+def sign_of(url):
+    return parse_qs(urlsplit(url).query)["sign"][0]
+
+
+def link(api, album, field="cover_url"):
+    """Ссылка на картинку, как её отдаёт список альбомов."""
+    item = next(item for item in results(api.get(ALBUMS)) if item["id"] == album.pk)
+    return item[field]
+
+
+def signed(path, version=0):
+    """Ссылка на картинку, подписанная вручную, — без списка альбомов."""
+    return f"{path}?sign={signer.sign(f'{path}:{version}')}"
+
+
+def cover_path(album, name="cover"):
+    return f"{ALBUMS}{album.pk}/{name}/"
+
+
+def opened(response):
+    return Image.open(io.BytesIO(response.content))
+
+
+def set_mtime(collection, album, seconds):
+    os.utime(collection / album.path / COVER_FILE, times=(seconds, seconds))
+
+
+class TestLinks:
+    def test_card_and_list_give_the_same_links(self, api, collection):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album)
+
+        card = api.get(f"{ALBUMS}{album.pk}/").json()
+
+        assert card["cover_url"] == link(api, album)
+        assert card["thumb_url"] == link(api, album, "thumb_url")
+
+    @pytest.mark.parametrize("has_cover", [False, True], ids=["no-cover", "file-is-gone"])
+    def test_no_cover(self, api, collection, has_cover):
+        album = AlbumFactory.create(has_cover=has_cover)
+
+        assert link(api, album) is None
+        assert link(api, album, "thumb_url") is None
+        assert api.get(f"{ALBUMS}{album.pk}/").json()["cover_url"] is None
+
+    def test_link_stays_while_cover_is_same(self, api, collection):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album)
+
+        assert link(api, album) == link(api, album)
+
+    def test_new_cover_new_link(self, api, collection):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album)
+        set_mtime(collection, album, 1_700_000_000)
+        before = (link(api, album), link(api, album, "thumb_url"))
+
+        put_cover(collection, album, image_bytes(500, 500))
+        set_mtime(collection, album, 1_700_000_100)
+
+        after = (link(api, album), link(api, album, "thumb_url"))
+        assert after[0] != before[0]
+        assert after[1] != before[1]
+
+    def test_albums_of_artist_have_links(self, api, collection):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album)
+
+        card = api.get(f"/api/v1/artists/{album.artist_id}/").json()
+
+        assert card["albums"][0]["cover_url"] == link(api, album)
+        assert card["albums"][0]["thumb_url"] == link(api, album, "thumb_url")
+
+
 class TestCover:
-    def test_returns_file_as_is(self, api, collection):
+    def test_returns_file_as_is(self, api, api_client, collection):
         album = AlbumFactory.create(has_cover=True)
         content = put_cover(collection, album)
 
-        response = api.get(f"{ALBUMS}{album.pk}/cover/")
+        response = api_client.get(link(api, album))
 
         assert response.status_code == status.HTTP_200_OK
         assert response["Content-Type"] == "image/jpeg"
+        assert response["Cache-Control"] == CACHE_CONTROL
         assert b"".join(response.streaming_content) == content
 
-    def test_album_without_cover_is_not_found(self, api, collection):
+    def test_missing_file_is_not_found(self, api_client, collection):
+        album = AlbumFactory.create(has_cover=True)
+
+        response = api_client.get(signed(cover_path(album)))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_album_without_cover_is_not_found(self, api_client, collection):
         album = AlbumFactory.create(has_cover=False)
         put_cover(collection, album)
 
-        assert api.get(f"{ALBUMS}{album.pk}/cover/").status_code == status.HTTP_404_NOT_FOUND
+        response = api_client.get(signed(cover_path(album)))
 
-    def test_missing_file_is_not_found(self, api, collection):
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_trashed_album_is_not_found(self, api, api_client, collection):
         album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album)
+        url = link(api, album)
 
-        assert api.get(f"{ALBUMS}{album.pk}/cover/").status_code == status.HTTP_404_NOT_FOUND
+        album.deleted_at = timezone.now()
+        album.save()
 
-    def test_trashed_album_is_not_found(self, api, collection):
-        album = AlbumFactory.create(has_cover=True, deleted_at=timezone.now())
+        assert api_client.get(url).status_code == status.HTTP_404_NOT_FOUND
+
+    def test_unknown_album_is_not_found(self, api_client):
+        assert api_client.get(signed(f"{ALBUMS}999999/cover/")).status_code == 404
+
+
+class TestThumb:
+    def test_shrunk_to_300_px(self, api, api_client, collection):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album, image_bytes(1200, 900))
+
+        response = api_client.get(link(api, album, "thumb_url"))
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response["Content-Type"] == "image/jpeg"
+        assert response["Cache-Control"] == CACHE_CONTROL
+        image = opened(response)
+        assert image.format == "JPEG"
+        assert image.size == (300, 225)
+
+    def test_small_cover_is_not_enlarged(self, api, api_client, collection):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album, image_bytes(120, 80))
+
+        response = api_client.get(link(api, album, "thumb_url"))
+
+        assert opened(response).size == (120, 80)
+
+    def test_not_an_image_is_not_found(self, api, api_client, collection):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album, b"not an image")
+
+        response = api_client.get(link(api, album, "thumb_url"))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_album_without_cover_is_not_found(self, api_client, collection):
+        album = AlbumFactory.create(has_cover=False)
+
+        response = api_client.get(signed(cover_path(album, "thumb")))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_trashed_album_is_not_found(self, api, api_client, collection):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album)
+        url = link(api, album, "thumb_url")
+
+        album.deleted_at = timezone.now()
+        album.save()
+
+        assert api_client.get(url).status_code == status.HTTP_404_NOT_FOUND
+
+
+@pytest.mark.parametrize("name", ["cover", "thumb"])
+class TestSign:
+    def test_without_sign(self, api_client, collection, name):
+        album = AlbumFactory.create(has_cover=True)
         put_cover(collection, album)
 
-        assert api.get(f"{ALBUMS}{album.pk}/cover/").status_code == status.HTTP_404_NOT_FOUND
+        response = api_client.get(cover_path(album, name))
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert response.json() == {"detail": DENIED}
+
+    def test_damaged_sign(self, api, api_client, collection, name):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album)
+        url = link(api, album, f"{name}_url")
+
+        response = api_client.get(url + "x")
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert response.json() == {"detail": DENIED}
+
+    def test_sign_of_other_album(self, api, api_client, collection, name):
+        album, other = AlbumFactory.create_batch(2, has_cover=True)
+        put_cover(collection, album)
+        put_cover(collection, other)
+        sign = sign_of(link(api, other, f"{name}_url"))
+
+        response = api_client.get(cover_path(album, name), {"sign": sign})
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_sign_of_other_picture(self, api, api_client, collection, name):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album)
+        wrong = "thumb" if name == "cover" else "cover"
+        sign = sign_of(link(api, album, f"{wrong}_url"))
+
+        response = api_client.get(cover_path(album, name), {"sign": sign})
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_old_link_opens_current_cover(self, api_client, collection, name):
+        album = AlbumFactory.create(has_cover=True)
+        put_cover(collection, album)
+
+        response = api_client.get(signed(cover_path(album, name), version=12345))
+
+        assert response.status_code == status.HTTP_200_OK
 
 
 @pytest.fixture
 def card_urls(collection):
     album = AlbumFactory.create(has_cover=True)
     put_cover(collection, album)
-    return [ALBUMS, f"{ALBUMS}{album.pk}/", f"{ALBUMS}{album.pk}/cover/"]
+    return [ALBUMS, f"{ALBUMS}{album.pk}/"]
 
 
 class TestPermissions:

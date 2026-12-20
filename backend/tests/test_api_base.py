@@ -11,6 +11,12 @@ from apps.core.pagination import PageNumberPagination
 PUBLIC_ENDPOINTS = {
     ("post", "/api/v1/auth/token/"),
     ("post", "/api/v1/auth/token/refresh/"),
+    # Прослушивание и картинки открывает подпись в ссылке, а не токен.
+    ("get", "/api/v1/tracks/{id}/audio/"),
+    ("get", "/api/v1/candidates/{id}/tracks/{track_id}/audio/"),
+    ("get", "/api/v1/albums/{id}/cover/"),
+    ("get", "/api/v1/albums/{id}/thumb/"),
+    ("get", "/api/v1/candidates/{id}/covers/{cover_id}/"),
 }
 
 

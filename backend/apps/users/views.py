@@ -2,7 +2,12 @@ from typing import Any, cast, override
 
 from django.contrib.auth.models import Group, Permission
 from django.db.models import Case, IntegerField, QuerySet, Value, When
-from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiExample,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import generics, mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated, ValidationError
@@ -15,6 +20,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
+from apps.core.openapi import field_errors, forbidden
 from apps.core.permissions import HasPermissions
 from apps.users.filters import UserFilter
 from apps.users.models import User
@@ -37,7 +43,29 @@ AUTH_TAG = "Авторизация"
 PROFILE_TAG = "Профиль"
 USERS_TAG = "Пользователи"
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
-OWNER_ONLY = OpenApiResponse(description="Нет права «Управлять пользователями».")
+OWNER_ONLY = forbidden("Нет права «Управлять пользователями».")
+LOGIN_ERRORS = field_errors("LoginErrors", "username", "password")
+LOGOUT_ERRORS = field_errors("LogoutErrors", "refresh")
+PROFILE_ERRORS = field_errors("ProfileErrors", "first_name", "last_name", "email")
+PASSWORD_CHANGE_ERRORS = field_errors("PasswordChangeErrors", "old_password", "new_password")
+USER_ERRORS = field_errors(
+    "UserErrors",
+    "username",
+    "first_name",
+    "last_name",
+    "email",
+    "roles",
+    "extra_permissions",
+    "password",
+)
+SET_PASSWORD_ERRORS = field_errors("SetPasswordErrors", "password")
+# Ошибки блокировки DRF отдаёт списком сообщений, без ключей.
+BLOCK_ERRORS = {"type": "array", "items": {"type": "string"}}
+WEAK_PASSWORD = [
+    "Введённый пароль слишком короткий. Он должен состоять из как минимум 8 символов.",
+    "Введённый пароль слишком широко распространён.",
+    "Введённый пароль состоит только из цифр.",
+]
 
 
 def current_user(request: Request) -> User:
@@ -48,8 +76,14 @@ def current_user(request: Request) -> User:
 
 
 def client_address(request: Request) -> str:
-    """Адрес клиента для журнала. За Nginx будет браться из заголовка (блок 8)."""
-    return str(request.META.get("REMOTE_ADDR", ""))
+    """Адрес клиента для журнала.
+
+    В Docker до Gunicorn добираются только через Nginx, а он записывает адрес
+    клиента в `X-Forwarded-For` поверх присланного. Без Nginx заголовка нет,
+    и берётся адрес соединения.
+    """
+    meta = request.META
+    return str(meta.get("HTTP_X_FORWARDED_FOR") or meta.get("REMOTE_ADDR", ""))
 
 
 @extend_schema(
@@ -62,7 +96,16 @@ def client_address(request: Request) -> str:
     ),
     responses={
         200: TokenPairSerializer,
-        400: OpenApiResponse(description="Не передан логин или пароль."),
+        400: OpenApiResponse(
+            LOGIN_ERRORS,
+            description="Не передан логин или пароль.",
+            examples=[
+                OpenApiExample(
+                    "Пустой запрос",
+                    value={"username": ["Обязательное поле."], "password": ["Обязательное поле."]},
+                )
+            ],
+        ),
         401: OpenApiResponse(
             description="Неверный логин или пароль, учётная запись заблокирована."
         ),
@@ -125,7 +168,19 @@ class RefreshView(TokenRefreshView):
     request=LogoutSerializer,
     responses={
         204: OpenApiResponse(description="Токен отозван."),
-        400: OpenApiResponse(description="Токен недействителен или принадлежит другому."),
+        400: OpenApiResponse(
+            LOGOUT_ERRORS,
+            description="Токен недействителен или принадлежит другому.",
+            examples=[
+                OpenApiExample(
+                    "Токен недействителен",
+                    value={"refresh": ["Токен недействителен или уже отозван."]},
+                ),
+                OpenApiExample(
+                    "Чужой токен", value={"refresh": ["Это токен другого пользователя."]}
+                ),
+            ],
+        ),
         401: NO_TOKEN,
     },
 )
@@ -161,7 +216,16 @@ class ProfileView(generics.RetrieveUpdateAPIView[User]):
         description="Меняет имя, фамилию и email. Логин и роли меняет только владелец.",
         responses={
             200: ProfileSerializer,
-            400: OpenApiResponse(description="Неверный email."),
+            400: OpenApiResponse(
+                PROFILE_ERRORS,
+                description="Неверный email.",
+                examples=[
+                    OpenApiExample(
+                        "Неверный email",
+                        value={"email": ["Введите правильный адрес электронной почты."]},
+                    )
+                ],
+            ),
             401: NO_TOKEN,
         },
     )
@@ -194,7 +258,17 @@ class ProfileView(generics.RetrieveUpdateAPIView[User]):
     request=PasswordChangeSerializer,
     responses={
         200: TokenPairSerializer,
-        400: OpenApiResponse(description="Неверный текущий пароль или слабый новый."),
+        400: OpenApiResponse(
+            PASSWORD_CHANGE_ERRORS,
+            description="Неверный текущий пароль или слабый новый.",
+            examples=[
+                OpenApiExample(
+                    "Неверный текущий пароль",
+                    value={"old_password": ["Неверный текущий пароль."]},
+                ),
+                OpenApiExample("Слабый новый пароль", value={"new_password": WEAK_PASSWORD}),
+            ],
+        ),
         401: NO_TOKEN,
     },
 )
@@ -219,6 +293,10 @@ class PasswordChangeView(APIView):
     ),
     retrieve=extend_schema(
         summary="Пользователь",
+        description=(
+            "Один пользователь: роли, дополнительные права, блокировка, последний вход. "
+            "Нужно право «Управлять пользователями» (роль «Владелец»)."
+        ),
         responses={200: UserSerializer, 401: NO_TOKEN, 403: OWNER_ONLY},
     ),
     create=extend_schema(
@@ -229,7 +307,20 @@ class PasswordChangeView(APIView):
         ),
         responses={
             201: UserSerializer,
-            400: OpenApiResponse(description="Занятый логин, слабый пароль, неизвестная роль."),
+            400: OpenApiResponse(
+                USER_ERRORS,
+                description="Занятый логин, слабый пароль, неизвестная роль.",
+                examples=[
+                    OpenApiExample(
+                        "Логин занят",
+                        value={"username": ["Пользователь с таким именем уже существует."]},
+                    ),
+                    OpenApiExample("Слабый пароль", value={"password": WEAK_PASSWORD}),
+                    OpenApiExample(
+                        "Неизвестная роль", value={"roles": ["Объект с name=Админ не существует."]}
+                    ),
+                ],
+            ),
             401: NO_TOKEN,
             403: OWNER_ONLY,
         },
@@ -242,7 +333,24 @@ class PasswordChangeView(APIView):
         ),
         responses={
             200: UserSerializer,
-            400: OpenApiResponse(description="Неверные данные или последний владелец."),
+            400: OpenApiResponse(
+                USER_ERRORS,
+                description="Неверные данные или последний владелец.",
+                examples=[
+                    OpenApiExample(
+                        "Последний владелец",
+                        value={
+                            "roles": [
+                                "Это последний владелец: снимите роль после назначения другого."
+                            ]
+                        },
+                    ),
+                    OpenApiExample(
+                        "Неверный email",
+                        value={"email": ["Введите правильный адрес электронной почты."]},
+                    ),
+                ],
+            ),
             401: NO_TOKEN,
             403: OWNER_ONLY,
         },
@@ -308,7 +416,14 @@ class UserViewSet(
         responses={
             200: UserSerializer,
             400: OpenApiResponse(
-                description="Попытка заблокировать себя или последнего владельца."
+                BLOCK_ERRORS,
+                description="Попытка заблокировать себя или последнего владельца.",
+                examples=[
+                    OpenApiExample("Себя", value=["Нельзя заблокировать самого себя."]),
+                    OpenApiExample(
+                        "Последний владелец", value=["Это последний активный владелец."]
+                    ),
+                ],
             ),
             401: NO_TOKEN,
             403: OWNER_ONLY,
@@ -349,7 +464,11 @@ class UserViewSet(
         request=SetPasswordSerializer,
         responses={
             204: OpenApiResponse(description="Пароль задан."),
-            400: OpenApiResponse(description="Слабый пароль."),
+            400: OpenApiResponse(
+                SET_PASSWORD_ERRORS,
+                description="Слабый пароль.",
+                examples=[OpenApiExample("Слабый пароль", value={"password": WEAK_PASSWORD})],
+            ),
             401: NO_TOKEN,
             403: OWNER_ONLY,
         },

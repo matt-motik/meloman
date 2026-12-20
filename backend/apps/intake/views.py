@@ -1,11 +1,12 @@
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, cast, override
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Prefetch, QuerySet
-from django.http import Http404, HttpResponse, HttpResponseRedirect
+from django.http import Http404, HttpResponse, HttpResponseBase
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -18,21 +19,35 @@ from drf_spectacular.utils import (
 )
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audio.preview import audio_response, check_sign
 from apps.audit.models import JournalEntry
 from apps.audit.serializers import JournalEntrySerializer
 from apps.core.models import ServiceSettings
+from apps.core.openapi import (
+    BAD_LINK,
+    BAD_PICTURE_LINK,
+    MESSAGE,
+    NOT_PLAYABLE,
+    SIGN,
+    audio_delivery,
+    field_errors,
+    forbidden,
+    picture_sign,
+)
 from apps.core.pagination import PageNumberPagination
 from apps.core.permissions import HasPermissions, ModelPermissions
+from apps.core.pictures import cacheable, check_picture_sign
 from apps.intake import workflow
 from apps.intake.covers import preview_jpeg
 from apps.intake.filters import CandidateFilter
 from apps.intake.incoming import AUDIO_EXTENSIONS
 from apps.intake.issues import ISSUE_DESCRIPTIONS
-from apps.intake.models import Candidate, CandidateTrack, CoverSource
+from apps.intake.models import CLOSED_STATUSES, Candidate, CandidateStatus, CandidateTrack
 from apps.intake.releases import choose_release, search_title
 from apps.intake.selection import save_selection
 from apps.intake.serializers import (
@@ -52,7 +67,7 @@ from apps.users.models import User
 
 TAG = "Входящие"
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
-NO_VIEW_RIGHT = OpenApiResponse(description="Нет права просматривать Входящие.")
+NO_VIEW_RIGHT = forbidden("Нет права просматривать Входящие.")
 
 FORMATS = ", ".join(sorted(ext[1:].upper() for ext in AUDIO_EXTENSIONS))
 ISSUE_CODES = "\n".join(f"- `{code}` — {text}" for code, text in ISSUE_DESCRIPTIONS.items())
@@ -70,7 +85,6 @@ CONFIDENCE_SCALE = """\
 Отмечается вариант с наибольшей достоверностью, итог кандидата — минимум по
 исполнителю, альбому и названиям треков."""
 
-MESSAGE = inline_serializer("Message", {"detail": serializers.CharField()})
 ACCEPT_PROBLEMS = inline_serializer(
     "AcceptProblems",
     {
@@ -98,6 +112,10 @@ HISTORY_PAGE = inline_serializer(
         "previous": serializers.URLField(allow_null=True),
         "results": JournalEntrySerializer(many=True),
     },
+)
+RELEASE_ERRORS = field_errors("ReleaseChoiceErrors", "release_id")
+SEARCH_ERRORS = field_errors(
+    "MusicBrainzSearchErrors", "non_field_errors", "artist", "album", "catalog_number"
 )
 NOT_FOUND = OpenApiResponse(description="Кандидата нет.")
 MUSICBRAINZ_DOWN = OpenApiResponse(
@@ -164,8 +182,17 @@ class ScanView(APIView):
         responses={
             202: MESSAGE,
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права запускать сканирование."),
-            409: OpenApiResponse(MESSAGE, description="Сканирование уже идёт."),
+            403: forbidden("Нет права запускать сканирование."),
+            409: OpenApiResponse(
+                MESSAGE,
+                description="Сканирование уже идёт.",
+                examples=[
+                    OpenApiExample(
+                        "Уже идёт",
+                        value={"detail": "Сканирование уже идёт — дождитесь, пока оно закончится."},
+                    )
+                ],
+            ),
         },
     )
     def post(self, request: Request) -> Response:
@@ -221,7 +248,6 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         "reject": ("intake.finish_candidate",),
         "accept": ("intake.finish_candidate",),
         "history": ("intake.view_candidate",),
-        "cover": ("intake.view_candidate",),
     }
     filterset_class = CandidateFilter
     search_fields = ("detected_artist", "detected_album", "path")
@@ -348,10 +374,22 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         responses={
             200: CandidateDetailSerializer,
             400: OpenApiResponse(
+                OpenApiTypes.OBJECT,
                 description=(
                     "Ошибки в наборе — по путям, например "
-                    '`{"fields": {"1": {"proposal": ["У этого поля нет такого варианта."]}}}`.'
-                )
+                    '`{"fields": {"0": {"proposal": ["У этого поля нет такого варианта."]}}}`.'
+                ),
+                examples=[
+                    OpenApiExample(
+                        "Нет такого варианта",
+                        value={
+                            "fields": {"0": {"proposal": ["У этого поля нет такого варианта."]}}
+                        },
+                    ),
+                    OpenApiExample(
+                        "Нет такой обложки", value={"cover": ["У кандидата нет такой обложки."]}
+                    ),
+                ],
             ),
             401: NO_TOKEN,
             403: _forbidden(EDIT_FORBIDDEN),
@@ -388,7 +426,13 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         responses={
             200: CandidateDetailSerializer,
             400: OpenApiResponse(
-                description='Такого издания в MusicBrainz нет: `{"release_id": [...]}`.'
+                RELEASE_ERRORS,
+                description='Такого издания в MusicBrainz нет: `{"release_id": [...]}`.',
+                examples=[
+                    OpenApiExample(
+                        "Издания нет", value={"release_id": ["В MusicBrainz такого издания нет."]}
+                    )
+                ],
             ),
             401: NO_TOKEN,
             403: _forbidden(EDIT_FORBIDDEN),
@@ -438,7 +482,16 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         ],
         responses={
             200: ReleaseVariantSerializer(many=True),
-            400: OpenApiResponse(description="Не указаны ни альбом, ни каталожный номер."),
+            400: OpenApiResponse(
+                SEARCH_ERRORS,
+                description="Не указаны ни альбом, ни каталожный номер.",
+                examples=[
+                    OpenApiExample(
+                        "Нечего искать",
+                        value={"non_field_errors": ["Укажите альбом или каталожный номер."]},
+                    )
+                ],
+            ),
             401: NO_TOKEN,
             403: _forbidden(EDIT_FORBIDDEN),
             404: NOT_FOUND,
@@ -625,43 +678,102 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
     @extend_schema(
         summary="Обложка кандидата",
         description=(
-            "Картинка варианта обложки из `covers` карточки. Для картинки из папки или "
-            "из тегов трека — JPEG не больше 500 px по длинной стороне, для Cover Art "
-            "Archive — перенаправление на его картинку. Доступно всем, кто видит Входящие."
+            "Картинка варианта обложки из `covers` карточки: из папки альбома или из тегов "
+            "трека, JPEG не больше 500 px по длинной стороне. Токен не нужен: ссылку берут "
+            "из `preview_url` варианта. Подпись без срока и не привязана к пользователю; ссылка "
+            "меняется вместе с файлом, поэтому браузер хранит картинку у себя "
+            "(`Cache-Control: private, max-age=31536000`). У обложки из Cover Art Archive "
+            "`preview_url` — его собственный адрес, сюда она не приходит."
         ),
         parameters=[
+            picture_sign("`preview_url` варианта обложки"),
             OpenApiParameter(
                 "cover_id",
                 OpenApiTypes.INT,
                 OpenApiParameter.PATH,
                 description="ID варианта из `covers` карточки.",
-            )
+            ),
         ],
         responses={
             (200, "image/jpeg"): OpenApiResponse(
                 OpenApiTypes.BINARY, description="Уменьшенная картинка обложки."
             ),
-            302: OpenApiResponse(description="Обложка из Cover Art Archive: адрес в `Location`."),
-            401: NO_TOKEN,
-            403: NO_VIEW_RIGHT,
+            403: BAD_PICTURE_LINK,
             404: OpenApiResponse(
                 description="Кандидата или варианта нет, файл пропал или картинка не читается."
             ),
         },
     )
-    @action(detail=True, methods=["get"], url_path=r"covers/(?P<cover_id>[0-9]+)")
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"covers/(?P<cover_id>[0-9]+)",
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
     def cover(self, request: Request, pk: str, cover_id: str) -> HttpResponse:
-        """Отдаёт картинку варианта обложки."""
+        """Отдаёт картинку варианта обложки, если подпись в ссылке верна."""
+        check_picture_sign(request)
         candidate = self.get_object()
         cover = candidate.covers.filter(pk=cover_id).first()
         if cover is None:
             raise Http404
-        if cover.source == CoverSource.COVERARTARCHIVE:
-            return HttpResponseRedirect(cover.preview_url)
         image = preview_jpeg(cover)
         if image is None:
             raise Http404
-        return HttpResponse(image, content_type="image/jpeg")
+        return cacheable(HttpResponse(image, content_type="image/jpeg"))
+
+    @extend_schema(
+        summary="Прослушать трек кандидата",
+        description=(
+            "Файл трека из Входящих для тега `<audio>`. Токен не нужен: ссылку берут из "
+            "`audio_url` трека в карточке кандидата. Она действует 2 часа и открывает один "
+            "трек тому, кто получил карточку. Если пользователя заблокировали или он потерял "
+            "право смотреть Входящие, ссылка перестаёт работать — 403.\n\n"
+            + audio_delivery("/protected-music/incoming/Artist%20-%20Album/01.flac")
+            + "\n\nТрек из образа с CUE отдаётся всем файлом образа: где трек начинается и "
+            "кончается, говорят `cue_start_ms` и `cue_end_ms` в карточке. Пока кандидат "
+            "добавляется в коллекцию или уже закрыт, файлов во Входящих нет — 404."
+        ),
+        parameters=[
+            SIGN,
+            OpenApiParameter(
+                "track_id",
+                OpenApiTypes.INT,
+                OpenApiParameter.PATH,
+                description="ID трека из `tracks` карточки.",
+            ),
+        ],
+        responses={
+            (200, "audio/*"): OpenApiResponse(OpenApiTypes.BINARY, description="Файл трека."),
+            403: BAD_LINK,
+            404: OpenApiResponse(
+                description=(
+                    "Кандидата или трека нет, кандидат добавляется или закрыт, "
+                    "либо файл пропал с диска."
+                )
+            ),
+            415: NOT_PLAYABLE,
+        },
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"tracks/(?P<track_id>[0-9]+)/audio",
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
+    def track_audio(self, request: Request, pk: str, track_id: str) -> HttpResponseBase:
+        """Отдаёт файл трека кандидата, если подпись в ссылке верна."""
+        check_sign(request, "candidate", track_id, "intake.view_candidatetrack")
+        candidate = self.get_object()
+        if candidate.status in (CandidateStatus.ADDING, *CLOSED_STATUSES):
+            raise Http404
+        track = candidate.tracks.filter(pk=track_id).first()
+        if track is None:
+            raise Http404
+        file = Path(ServiceSettings.load().incoming_path) / track.path
+        return audio_response(file, track.format)
 
     def _transition(
         self, transition: Callable[[User], Candidate], candidate: Candidate

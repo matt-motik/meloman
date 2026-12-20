@@ -6,7 +6,7 @@ from typing import Any, cast, override
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q, QuerySet, Value
 from django.db.models.functions import Coalesce, Lower, NullIf
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBase
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiExample,
@@ -17,13 +17,16 @@ from drf_spectacular.utils import (
 )
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audio.preview import audio_response, check_sign
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.catalog.artists import artist_album_ids, merge_artists, rename_artist
+from apps.catalog.covers import cover_file
 from apps.catalog.filters import AlbumFilter, TrackFilter
 from apps.catalog.genres import known_genres
 from apps.catalog.models import Album, Artist, Track
@@ -53,8 +56,18 @@ from apps.catalog.trash import (
     trash_contents,
 )
 from apps.core.models import ServiceSettings
+from apps.core.openapi import (
+    BAD_LINK,
+    BAD_PICTURE_LINK,
+    NOT_PLAYABLE,
+    SIGN,
+    audio_delivery,
+    forbidden,
+    picture_sign,
+)
 from apps.core.permissions import HasPermissions, ModelPermissions
-from apps.intake.covers import COVER_FILE
+from apps.core.pictures import cacheable, check_picture_sign
+from apps.intake.covers import THUMB_SIDE, shrink_jpeg
 from apps.users.models import User
 
 logger = logging.getLogger(__name__)
@@ -62,13 +75,13 @@ logger = logging.getLogger(__name__)
 TAG = "Медиатека"
 ARTISTS_TAG = "Исполнители"
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
-NO_VIEW_RIGHT = OpenApiResponse(description="Нет права просматривать медиатеку.")
-NO_EDIT_RIGHT = OpenApiResponse(description="Нет права изменять альбомы и треки.")
-NO_VIEW_ARTISTS = OpenApiResponse(description="Нет права просматривать словарь исполнителей.")
+NO_VIEW_RIGHT = forbidden("Нет права просматривать медиатеку.")
+NO_EDIT_RIGHT = forbidden("Нет права изменять альбомы и треки.")
+NO_VIEW_ARTISTS = forbidden("Нет права просматривать словарь исполнителей.")
 NO_ARTIST = OpenApiResponse(description="Исполнителя нет или он удалён.")
-NO_DELETE_ARTIST_RIGHT = OpenApiResponse(description="Нет права удалять исполнителей.")
-NO_TRASH_RIGHT = OpenApiResponse(description="Нет права переносить альбомы в корзину.")
-NO_RESTORE_RIGHT = OpenApiResponse(description="Нет права восстанавливать альбомы из корзины.")
+NO_DELETE_ARTIST_RIGHT = forbidden("Нет права удалять исполнителей.")
+NO_TRASH_RIGHT = forbidden("Нет права переносить альбомы в корзину.")
+NO_RESTORE_RIGHT = forbidden("Нет права восстанавливать альбомы из корзины.")
 REFUSAL = inline_serializer("TrashRefusal", {"detail": serializers.CharField()})
 PURGE_ERRORS = inline_serializer(
     "TrashPurgeErrors",
@@ -162,7 +175,7 @@ class GenreListView(APIView):
                 examples=[OpenApiExample("Жанры", value=["Blues", "Folk-Rock", "Heavy Metal"])],
             ),
             401: OpenApiResponse(description="Нет access-токена или он просрочен."),
-            403: OpenApiResponse(description="Нет права просматривать медиатеку."),
+            403: NO_VIEW_RIGHT,
         },
     )
     def get(self, request: Request) -> Response:
@@ -251,7 +264,6 @@ class AlbumViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Album]
     permission_classes = (ModelPermissions,)
     http_method_names = ("get", "post", "patch", "options", "head")
     action_permissions = {
-        "cover": ("catalog.view_album",),
         "trash": ("catalog.trash_album",),
         "restore": ("catalog.restore_album",),
     }
@@ -293,29 +305,77 @@ class AlbumViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Album]
     @extend_schema(
         summary="Обложка альбома",
         description=(
-            "Файл `cover.jpg` из папки альбома как есть, без уменьшения. Доступно всем ролям."
+            "Файл `cover.jpg` из папки альбома как есть, без уменьшения. Токен не нужен: "
+            "ссылку берут из `cover_url` альбома. Подпись без срока и не привязана к "
+            "пользователю. Пока обложка та же, ссылка не меняется, поэтому браузер хранит "
+            "картинку у себя (`Cache-Control: private, max-age=31536000`); новая обложка — "
+            "новая ссылка."
         ),
+        parameters=[picture_sign("`cover_url` альбома")],
         responses={
             (200, "image/jpeg"): OpenApiResponse(
                 OpenApiTypes.BINARY, description="Обложка альбома."
             ),
-            401: NO_TOKEN,
-            403: NO_VIEW_RIGHT,
+            403: BAD_PICTURE_LINK,
             404: OpenApiResponse(
                 description="Альбома нет или он в корзине, обложки нет или файл пропал с диска."
             ),
         },
     )
-    @action(detail=True, methods=["get"])
+    @action(
+        detail=True,
+        methods=["get"],
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
     def cover(self, request: Request, pk: str) -> FileResponse:
-        """Отдаёт обложку альбома из его папки."""
-        album = self.get_object()
-        if not album.has_cover:
+        """Отдаёт обложку альбома из его папки, если подпись в ссылке верна."""
+        file = self._signed_cover(request)
+        return cacheable(FileResponse(file.open("rb"), content_type="image/jpeg"))
+
+    @extend_schema(
+        summary="Миниатюра обложки альбома",
+        description=(
+            "Обложка альбома, уменьшенная до 300 px по длинной стороне, JPEG. Делается при "
+            "каждом запросе, нигде не хранится. Токен не нужен: ссылку берут из `thumb_url` "
+            "альбома. Кэш и подпись — как у обложки целиком."
+        ),
+        parameters=[picture_sign("`thumb_url` альбома")],
+        responses={
+            (200, "image/jpeg"): OpenApiResponse(
+                OpenApiTypes.BINARY, description="Миниатюра обложки."
+            ),
+            403: BAD_PICTURE_LINK,
+            404: OpenApiResponse(
+                description=(
+                    "Альбома нет или он в корзине, обложки нет, файл пропал с диска "
+                    "или не читается как картинка."
+                )
+            ),
+        },
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
+    def thumb(self, request: Request, pk: str) -> HttpResponse:
+        """Отдаёт миниатюру обложки альбома, если подпись в ссылке верна."""
+        file = self._signed_cover(request)
+        try:
+            image = shrink_jpeg(file, THUMB_SIDE)
+        except OSError:
+            raise Http404 from None
+        return cacheable(HttpResponse(image, content_type="image/jpeg"))
+
+    def _signed_cover(self, request: Request) -> Path:
+        """Файл обложки, если подпись верна и альбом в коллекции."""
+        check_picture_sign(request)
+        file = cover_file(self.get_object())
+        if file is None:
             raise Http404
-        file = Path(ServiceSettings.load().collection_path) / album.path / COVER_FILE
-        if not file.is_file():
-            raise Http404
-        return FileResponse(file.open("rb"), content_type="image/jpeg")
+        return file
 
     @extend_schema(
         summary="Убрать альбом в корзину",
@@ -491,6 +551,40 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
         track = cast(Track, serializer.instance)
         _save_edit(self.request, serializer, track, track.album_id, "Изменён трек")
 
+    @extend_schema(
+        summary="Прослушать трек",
+        description=(
+            "Файл трека для тега `<audio>`. Токен не нужен: ссылку берут из `audio_url` "
+            "карточки трека. Она действует 2 часа и открывает один трек тому, кто получил "
+            "карточку. Если пользователя заблокировали или он потерял право смотреть "
+            "медиатеку, ссылка перестаёт работать — 403.\n\n"
+            + audio_delivery(
+                "/protected-music/collection/The%20Beatles/1965%20-%20Help/01%20-%20Help.flac"
+            )
+        ),
+        parameters=[SIGN],
+        responses={
+            (200, "audio/*"): OpenApiResponse(OpenApiTypes.BINARY, description="Файл трека."),
+            403: BAD_LINK,
+            404: OpenApiResponse(
+                description="Трека нет, его альбом в корзине или файл пропал с диска."
+            ),
+            415: NOT_PLAYABLE,
+        },
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
+    def audio(self, request: Request, pk: str) -> HttpResponseBase:
+        """Отдаёт файл трека, если подпись в ссылке верна."""
+        check_sign(request, "track", pk, "catalog.view_track")
+        track = self.get_object()
+        file = Path(ServiceSettings.load().collection_path) / track.path
+        return audio_response(file, track.format)
+
 
 @extend_schema_view(
     list=extend_schema(
@@ -552,7 +646,7 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
                 ],
             ),
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права добавлять исполнителей."),
+            403: forbidden("Нет права добавлять исполнителей."),
         },
     ),
     partial_update=extend_schema(
@@ -600,7 +694,7 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
                 ],
             ),
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права изменять исполнителей."),
+            403: forbidden("Нет права изменять исполнителей."),
             404: NO_ARTIST,
         },
     ),
@@ -785,7 +879,7 @@ class ArtistViewSet(
                 ],
             ),
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права объединять исполнителей."),
+            403: forbidden("Нет права объединять исполнителей."),
             404: NO_ARTIST,
         },
     )
@@ -875,7 +969,7 @@ class TrashPurgeView(APIView):
                 examples=[OpenApiExample("Нет списка", value={"rejected": ["Обязательное поле."]})],
             ),
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права очищать корзину."),
+            403: forbidden("Нет права очищать корзину."),
             409: OpenApiResponse(
                 REFUSAL,
                 description="Папку не удалось удалить; записи в базе не изменились.",
