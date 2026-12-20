@@ -48,8 +48,14 @@ def current_user(request: Request) -> User:
 
 
 def client_address(request: Request) -> str:
-    """Адрес клиента для журнала. За Nginx будет браться из заголовка (блок 8)."""
-    return str(request.META.get("REMOTE_ADDR", ""))
+    """Адрес клиента для журнала.
+
+    В Docker до Gunicorn добираются только через Nginx, а он записывает адрес
+    клиента в `X-Forwarded-For` поверх присланного. Без Nginx заголовка нет,
+    и берётся адрес соединения.
+    """
+    meta = request.META
+    return str(meta.get("HTTP_X_FORWARDED_FOR") or meta.get("REMOTE_ADDR", ""))
 
 
 @extend_schema(
