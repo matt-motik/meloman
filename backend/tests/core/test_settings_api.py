@@ -67,6 +67,15 @@ def test_change_applies_without_restart(owner_api):
     assert fresh.lms_url == "http://nas.local:9000"
 
 
+def test_quality_accepted_in_folder_template(owner_api):
+    template = "{artist}/{album} [{quality}]/{track:02} - {title}"
+
+    response = owner_api.patch(SETTINGS, {"folder_template": template}, format="json")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert ServiceSettings.load().folder_template == template
+
+
 def test_journal_keeps_only_changed_fields(owner_api, owner):
     owner_api.patch(SETTINGS, {"settle_minutes": 10, "case_style": "title"}, format="json")
 

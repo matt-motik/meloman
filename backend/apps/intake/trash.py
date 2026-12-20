@@ -2,22 +2,17 @@
 
 Отклонённое не удаляется: папка уходит в `Trash/rejected/` под тем же путём,
 что был в Incoming, — оттуда её можно вернуть или удалить при очистке корзины.
-Внутри одного тома перенос — переименование, файлы не копируются.
+Внутри одного тома перенос — переименование, файлы не копируются. Если корзина
+на другом томе, папка копируется и удаляется из Incoming только после проверки копии.
 """
 
-import errno
-import shutil
 from pathlib import Path, PurePosixPath
 
 from django.utils import timezone
 
+from apps.core.files import free_name, move, remove_empty_parents
 from apps.core.models import ServiceSettings
-from apps.intake.incoming import (
-    AUDIO_EXTENSIONS,
-    UNSUPPORTED_AUDIO_EXTENSIONS,
-    find_album,
-    is_service_name,
-)
+from apps.intake.incoming import AUDIO_EXTENSIONS, UNSUPPORTED_AUDIO_EXTENSIONS, find_album
 from apps.intake.models import Candidate
 
 REJECTED_FOLDER = "rejected"
@@ -71,10 +66,10 @@ def _move_folders(incoming: Path, target: Path, stamp: str, folders: list[str]) 
     first = None
     for folder in folders:
         source = incoming / folder
-        destination = _free_name(target / folder, stamp)
+        destination = free_name(target / folder, stamp)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        _move(source, destination)
-        _remove_empty_parents(source, incoming)
+        move(source, destination)
+        remove_empty_parents(source, incoming)
         first = first or destination
     return first
 
@@ -86,46 +81,8 @@ def _move_loose_tracks(incoming: Path, target: Path, stamp: str) -> Path | None:
         return None
     extensions = AUDIO_EXTENSIONS | UNSUPPORTED_AUDIO_EXTENSIONS
     tracks = [f.path for f in album.files if PurePosixPath(f.path).suffix.lower() in extensions]
-    destination = _free_name(target / f"Incoming ({stamp})", stamp)
+    destination = free_name(target / f"Incoming ({stamp})", stamp)
     destination.mkdir(parents=True)
     for track in tracks:
-        _move(incoming / track, destination / track)
+        move(incoming / track, destination / track)
     return destination
-
-
-def _move(source: Path, destination: Path) -> None:
-    """Переименование; копирование — только если корзина на другом томе.
-
-    `shutil.move` копирует при любой неудаче переименования — и при «нет прав»
-    тоже: файлы уезжают в корзину, а удалить исходную папку он уже не может.
-    Получается полуперенос, поэтому копирование разрешено только для другого тома.
-    """
-    try:
-        source.rename(destination)
-    except OSError as e:
-        if e.errno != errno.EXDEV:
-            raise
-        shutil.move(source, destination)
-
-
-def _free_name(path: Path, stamp: str) -> Path:
-    """Свободное имя в корзине: занято — к имени добавляются дата и время."""
-    if not path.exists():
-        return path
-    stamped = path if path.name.endswith(f"({stamp})") else path.with_name(f"{path.name} ({stamp})")
-    # Два отклонения в одну секунду — редкость, но имя всё равно должно быть свободным.
-    candidate, number = stamped, 2
-    while candidate.exists():
-        candidate = stamped.with_name(f"{stamped.name} {number}")
-        number += 1
-    return candidate
-
-
-def _remove_empty_parents(path: Path, incoming: Path) -> None:
-    """Удаляет папки, где после переноса остались только служебные файлы DSM и скрытые."""
-    parent = path.parent
-    while parent != incoming and parent.is_relative_to(incoming):
-        if any(not is_service_name(entry.name) for entry in parent.iterdir()):
-            return
-        shutil.rmtree(parent)
-        parent = parent.parent

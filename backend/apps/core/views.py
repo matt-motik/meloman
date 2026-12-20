@@ -46,7 +46,8 @@ class ServiceSettingsView(generics.RetrieveUpdateAPIView[ServiceSettings]):
         description=(
             "Меняет переданные поля, изменения действуют сразу, без перезапуска. "
             "Пути — абсолютные и разные. В шаблоне папок допустимы {artist}, {album}, "
-            "{year}, {edition}, {genre}, {disc}, {track}, {title}; номер с нулём — {track:02}. "
+            "{year}, {edition}, {quality}, {genre}, {disc}, {track}, {title}; "
+            "номер с нулём — {track:02}. "
             "Отсутствующая папка не мешает сохранению — смотрите `folders` в ответе."
         ),
         responses={
