@@ -9,7 +9,8 @@
 3. Сборка рядом с коллекцией, в `.meloman-tmp`: образы режутся на треки, остальные
    треки копируются, во все пишутся теги, туда же копируются прочие файлы альбома.
 4. Готовая папка одним переименованием встаёт на своё место в коллекции.
-5. Записи в базе — одной транзакцией.
+5. Записи в базе — одной транзакцией. Сразу после них в очередь ставится обновление
+   библиотеки в LMS; если не вышло, альбом всё равно остаётся добавленным.
 6. Бэкап удаляется.
 
 Любая ошибка до шестого шага откатывается: готовая папка уходит из коллекции, сборка
@@ -38,6 +39,7 @@ from apps.audit.models import JournalAction
 from apps.catalog.keys import artist_key
 from apps.catalog.models import Album, Artist, ArtistAlias, Track, TrackArtist
 from apps.catalog.quality import album_quality
+from apps.catalog.tasks import request_lms_rescan
 from apps.core.files import (
     NotEnoughSpaceError,
     check_free_space,
@@ -195,6 +197,7 @@ def add_candidate(candidate_id: int) -> None:
     except Exception as e:
         _roll_back(job, _explain(e, candidate))
         return
+    _request_rescan()
     _clean_up(job, backup)
 
 
@@ -552,6 +555,14 @@ def _tracks(album: Album, artist: Artist, plan: _Plan, built: _Built) -> None:
         if (other := credited[track.artist]) is not None:
             links.append(TrackArtist(track=row, artist=other, position=1))
     TrackArtist.objects.bulk_create(links)
+
+
+def _request_rescan() -> None:
+    """Просит LMS обновить библиотеку; сбой не отменяет добавленный альбом."""
+    try:
+        request_lms_rescan()
+    except Exception:
+        logger.exception("Не удалось поставить в очередь обновление LMS")
 
 
 def _clean_up(job: _Job, backup: Path) -> None:

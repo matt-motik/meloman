@@ -17,6 +17,7 @@ from apps.audio.split import SplitError
 from apps.audio.tags import read_audio
 from apps.audio.writer import TagWriteError
 from apps.audit.models import JournalAction, JournalEntry
+from apps.catalog import tasks as lms_tasks
 from apps.catalog.models import Album, Artist, ArtistAlias, Track, TrackArtist
 from apps.core.files import NotEnoughSpaceError
 from apps.core.models import ServiceSettings
@@ -1159,6 +1160,59 @@ class TestCrashRecovery:
         assert not JournalEntry.objects.exists()
 
 
+class TestLmsRescan:
+    @pytest.fixture
+    def rescan(self, mocker):
+        return mocker.patch.object(adding, "request_lms_rescan")
+
+    @pytest.fixture
+    def candidate(self, folders, anna):
+        put_tracks(folders, "Help!")
+        return adding_candidate(anna, "Help!", name="The Beatles")
+
+    def test_requested_once_the_album_is_added(self, candidate, rescan):
+        adding.add_candidate(candidate.pk)
+
+        assert_added(candidate)
+        rescan.assert_called_once_with()
+
+    def test_deferred_through_the_task(self, candidate, mocker):
+        apply_async = mocker.patch.object(lms_tasks.rescan_lms, "apply_async")
+
+        adding.add_candidate(candidate.pk)
+
+        apply_async.assert_called_once_with(countdown=30)
+
+    def test_not_requested_when_adding_fails(self, candidate, rescan, mocker):
+        mocker.patch.object(adding, "write_tags", side_effect=TagWriteError("Не вышло."))
+
+        adding.add_candidate(candidate.pk)
+
+        rescan.assert_not_called()
+
+    def test_not_requested_for_unknown_candidate(self, folders, rescan):
+        adding.add_candidate(404)
+
+        rescan.assert_not_called()
+
+    def test_failure_of_the_request_does_not_undo_the_album(
+        self, folders, candidate, rescan, caplog
+    ):
+        rescan.side_effect = ConnectionError("Redis недоступен")
+
+        with caplog.at_level(logging.ERROR):
+            adding.add_candidate(candidate.pk)
+
+        assert_added(candidate)
+        assert Album.objects.get().path == HELP
+        assert (folders.collection / HELP / "01 - Help!.flac").exists()
+        # Остальное после добавления тоже сделано: бэкап убран.
+        assert list(folders.backup.iterdir()) == []
+        assert "Не удалось поставить в очередь обновление LMS" in caplog.text
+        assert "Redis недоступен" in caplog.text
+        assert not entries(JournalAction.ERROR)
+
+
 class TestCleanUp:
     @pytest.fixture
     def added(self, folders, anna):
@@ -1193,6 +1247,13 @@ class TestCleanUp:
             "Папку можно удалить вручную."
         )
         assert entry.details == {"backup": added.backup_path}
+
+    def test_leftover_backup_does_not_stop_the_rescan(self, added, stuck_backup, mocker):
+        rescan = mocker.patch.object(adding, "request_lms_rescan")
+
+        adding.add_candidate(added.pk)
+
+        rescan.assert_called_once_with()
 
     def test_next_run_removes_the_leftover_backup(self, folders, added, stuck_backup, mocker):
         adding.add_candidate(added.pk)
