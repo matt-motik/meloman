@@ -21,6 +21,7 @@ EXCLUDE_DIRS = {
     "__pycache__",
     "htmlcov",
     "tests",
+    "dist",
     "docs",
     "media",
     "migrations",
