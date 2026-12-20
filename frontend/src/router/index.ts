@@ -13,6 +13,8 @@ declare module 'vue-router' {
     permission?: string
     /** Название раздела: в заголовке вкладки и в шапке на телефоне. */
     title?: string
+    /** Нижние вкладки на телефоне скрыты: внизу экрана свои кнопки. */
+    hideTabs?: boolean
   }
 }
 
@@ -36,7 +38,7 @@ const router = createRouter({
       path: '/inbox/:id',
       name: 'candidate',
       component: () => import('@/views/CandidateView.vue'),
-      meta: { permission: permissions.inbox, title: 'Кандидат' },
+      meta: { permission: permissions.inbox, title: 'Кандидат', hideTabs: true },
     },
     {
       path: '/library',

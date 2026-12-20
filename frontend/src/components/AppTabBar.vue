@@ -25,7 +25,11 @@ const tab =
 </script>
 
 <template>
-  <nav aria-label="Разделы" class="flex h-16 border-t border-line bg-card md:hidden">
+  <nav
+    v-if="!route.meta.hideTabs"
+    aria-label="Разделы"
+    class="flex h-16 border-t border-line bg-card md:hidden"
+  >
     <RouterLink
       v-for="item in main"
       :key="item.to"

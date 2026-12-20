@@ -1573,6 +1573,11 @@ export interface components {
              * @description Куда перенесена папка отклонённого кандидата, относительно корзины, например `rejected/Artist - Album`. Пусто, пока кандидат не отклонён, и если переносить было нечего.
              */
             readonly trash_path: string;
+            /**
+             * Альбом в коллекции
+             * @description ID альбома, которым кандидат стал в коллекции. Пусто, пока кандидат не принят.
+             */
+            readonly album: number | null;
         };
         CandidateHistoryPage: {
             count: number;
