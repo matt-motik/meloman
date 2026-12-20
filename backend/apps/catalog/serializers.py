@@ -6,6 +6,7 @@ from typing import Any, cast, override
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from apps.catalog.artists import merge_problems
 from apps.catalog.files import layout_problems
 from apps.catalog.models import Album, Artist, ArtistAlias, Track
 
@@ -324,3 +325,26 @@ class ArtistWriteSerializer(serializers.ModelSerializer[Artist]):
     @override
     def to_representation(self, instance: Artist) -> Any:
         return ArtistDetailSerializer(instance, context=self.context).data
+
+
+class ArtistMergeSerializer(serializers.Serializer[Artist]):
+    """Слияние исполнителя с эталоном; исполнитель — это `instance`."""
+
+    into = serializers.PrimaryKeyRelatedField(
+        queryset=Artist.objects.active(),
+        error_messages={"does_not_exist": "Такого исполнителя в словаре нет."},
+        help_text="ID эталона, к которому переходит исполнитель; удалённого выбрать нельзя.",
+    )
+
+    def validate_into(self, value: Artist) -> Artist:
+        """Исполнителя нельзя слить с ним самим."""
+        if value.pk == cast(Artist, self.instance).pk:
+            raise serializers.ValidationError("Исполнителя нельзя слить с самим собой.")
+        return value
+
+    @override
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Проверяет, что у эталона нет таких же альбомов, а папки по шаблону свободны."""
+        if problems := merge_problems(cast(Artist, self.instance), attrs["into"]):
+            raise serializers.ValidationError(problems)
+        return attrs

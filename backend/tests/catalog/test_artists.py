@@ -1,12 +1,14 @@
 import pytest
 from django.utils import timezone
 
-from apps.catalog.artists import artist_album_ids, rename_artist
-from apps.catalog.models import ArtistAlias
+from apps.catalog.artists import artist_album_ids, merge_artists, merge_problems, rename_artist
+from apps.catalog.models import Artist, ArtistAlias, TrackArtist
+from apps.core.models import ServiceSettings
 from tests.factories import (
     AlbumFactory,
     ArtistAliasFactory,
     ArtistFactory,
+    CandidateFactory,
     TrackArtistFactory,
     TrackFactory,
 )
@@ -146,3 +148,111 @@ class TestArtistAlbumIds:
         AlbumFactory.create()
 
         assert artist_album_ids(beatles) == {album.pk}
+
+
+@pytest.fixture
+def collection(tmp_path):
+    service = ServiceSettings.load()
+    service.collection_path = str(tmp_path)
+    service.save()
+    return tmp_path
+
+
+class TestMerge:
+    def test_everything_goes_to_the_target_and_the_source_is_gone(self, beatles):
+        source = ArtistFactory.create(name="Fab Four")
+        album = AlbumFactory.create(artist=source, deleted_at=timezone.now())
+        track = credit(AlbumFactory.create(), "Fab Four", source)
+        ArtistAliasFactory.create(artist=source, name="Four Lads")
+
+        merge_artists(source, beatles)
+
+        album.refresh_from_db()
+        assert album.artist == beatles
+        assert TrackArtist.objects.get(track=track).artist == beatles
+        assert display_of(track) == "Beatles"
+        assert not Artist.objects.filter(name="Fab Four").exists()
+        assert sorted(alias.name for alias in beatles.aliases.all()) == ["Fab Four", "Four Lads"]
+
+    def test_albums_to_sync_are_active_moved_and_with_changed_credit(self, beatles):
+        source = ArtistFactory.create(name="Fab Four")
+        moved = AlbumFactory.create(artist=source)
+        AlbumFactory.create(artist=source, deleted_at=timezone.now())
+        various = AlbumFactory.create()
+        credit(various, "Fab Four", various.artist, source)
+        untouched = AlbumFactory.create()
+        credit(untouched, "Fab Four feat. Billy Preston", untouched.artist, source)
+        trashed = AlbumFactory.create(deleted_at=timezone.now())
+        credit(trashed, "Fab Four", trashed.artist, source)
+
+        assert merge_artists(source, beatles) == {moved.pk, various.pk}
+
+    def test_candidate_keeps_its_choice(self, beatles):
+        source = ArtistFactory.create(name="Fab Four")
+        candidate = CandidateFactory.create(chosen_artist=source)
+
+        merge_artists(source, beatles)
+
+        candidate.refresh_from_db()
+        assert candidate.chosen_artist == beatles
+
+    def test_alias_is_not_doubled_when_the_source_had_it_already(self, beatles):
+        source = ArtistFactory.create(name="Fab Four")
+        ArtistAliasFactory.create(artist=source, name="FAB FOUR")
+
+        merge_artists(source, beatles)
+
+        assert [alias.name for alias in beatles.aliases.all()] == ["FAB FOUR"]
+
+    def test_credit_of_the_target_is_kept_as_it_was(self, beatles):
+        source = ArtistFactory.create(name="Fab Four")
+        track = credit(AlbumFactory.create(), "Beatles & Fab Four", beatles, source)
+
+        merge_artists(source, beatles)
+
+        [link] = TrackArtist.objects.filter(track=track)
+        assert (link.artist, link.position) == (beatles, 0)
+
+
+class TestMergeProblems:
+    def test_nothing_in_the_way(self, beatles, collection):
+        source = ArtistFactory.create(name="Fab Four")
+        AlbumFactory.create(artist=source, quality="FLAC 16-44")
+        AlbumFactory.create(artist=source, deleted_at=timezone.now())
+
+        assert merge_problems(source, beatles) == []
+
+    def test_same_album_is_found_regardless_of_case_and_named_with_the_disambiguation(
+        self, collection
+    ):
+        source = ArtistFactory.create(name="Fab Four")
+        target = ArtistFactory.create(name="Beatles", disambiguation="группа")
+        AlbumFactory.create(artist=source, title="help!", edition="UK", quality="FLAC 16-44")
+        AlbumFactory.create(artist=target, title="Help!", edition="UK", quality="FLAC 16-44")
+
+        assert merge_problems(source, target) == [
+            "У «Beatles (группа)» уже есть «help!» с тем же изданием и качеством."
+        ]
+
+    def test_taken_folder(self, beatles, collection):
+        source = ArtistFactory.create(name="Fab Four")
+        AlbumFactory.create(artist=source, title="Help!", year=1965, quality="FLAC 16-44")
+        (collection / "Beatles/1965 - Help! [FLAC 16-44]").mkdir(parents=True)
+
+        assert merge_problems(source, beatles) == [
+            "Папка «Beatles/1965 - Help! [FLAC 16-44]» уже занята."
+        ]
+
+    def test_the_same_problem_is_named_once(self, beatles, collection):
+        source = ArtistFactory.create(name="Fab Four")
+        for edition in ("UK", "US"):
+            AlbumFactory.create(
+                artist=source, title="Help!", edition=edition, path=f"Fab Four/Help! {edition}"
+            )
+        # Папка у обоих одна: издание в шаблон не входит.
+        (collection / "Beatles/1965 - Help!").mkdir(parents=True)
+        service = ServiceSettings.load()
+        service.folder_template = "{artist}/{year} - {album}/{track:02} - {title}"
+        service.save()
+
+        assert merge_problems(source, beatles) == ["Папка «Beatles/1965 - Help!» уже занята."]

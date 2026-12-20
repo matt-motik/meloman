@@ -22,7 +22,7 @@ from rest_framework.views import APIView
 
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
-from apps.catalog.artists import artist_album_ids, rename_artist
+from apps.catalog.artists import artist_album_ids, merge_artists, rename_artist
 from apps.catalog.filters import AlbumFilter, TrackFilter
 from apps.catalog.genres import known_genres
 from apps.catalog.models import Album, Artist, Track
@@ -31,6 +31,7 @@ from apps.catalog.serializers import (
     AlbumSerializer,
     AlbumUpdateSerializer,
     ArtistDetailSerializer,
+    ArtistMergeSerializer,
     ArtistSerializer,
     ArtistWriteSerializer,
     TrackSerializer,
@@ -472,6 +473,7 @@ class ArtistViewSet(
     mixins.CreateModelMixin, mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Artist]
 ):
     permission_classes = (ModelPermissions,)
+    action_permissions = {"merge": ("catalog.merge_artist",)}
     http_method_names = ("get", "post", "patch", "options", "head")
     # Поиск по псевдонимам идёт подзапросом, поэтому исполнитель не двоится,
     # а счётчик альбомов верный.
@@ -486,8 +488,8 @@ class ArtistViewSet(
             # Имя для сортировки («Beatles, The») или, если его нет, обычное имя.
             artist_sort=Lower(Coalesce(NullIf("sort_name", Value("")), "name")),
         )
-        # Создание и правка отвечают карточкой, ей нужно то же, что и просмотру.
-        if self.action not in ("retrieve", "create", "partial_update"):
+        # Создание, правка и слияние отвечают карточкой, ей нужно то же, что и просмотру.
+        if self.action not in ("retrieve", "create", "partial_update", "merge"):
             return queryset
         return queryset.prefetch_related(
             "aliases",
@@ -504,6 +506,8 @@ class ArtistViewSet(
             return ArtistDetailSerializer
         if self.action in ("create", "partial_update"):
             return ArtistWriteSerializer
+        if self.action == "merge":
+            return ArtistMergeSerializer
         return ArtistSerializer
 
     @override
@@ -544,3 +548,86 @@ class ArtistViewSet(
             # Задачи стартуют, только когда правка уже в базе: иначе они увидят старые значения.
             for album_id in sorted(album_ids):
                 transaction.on_commit(partial(sync_album_files.delay, album_id))
+
+    @extend_schema(
+        summary="Слить исполнителей",
+        description=(
+            "Исполнитель из адреса сливается с эталоном `into` и удаляется. К эталону "
+            "переходят все его альбомы, в том числе из корзины, связи с треками (у трека, "
+            "где эталон уже указан, он не задваивается) и псевдонимы. Имя слитого "
+            "исполнителя становится псевдонимом эталона — если не сводится к имени эталона "
+            "и им ещё не записан псевдоним. Исполнитель трека, записанный ровно этим "
+            "именем, меняется на имя эталона.\n\n"
+            "Если у эталона уже есть такой же альбом (название без учёта регистра, издание "
+            "и качество) или папка по шаблону оказывается занята, слияние отказывает, а не "
+            "решает это само: сначала нужно разобраться с альбомами. Все такие проблемы "
+            "приходят списком в `non_field_errors`. Эталон — исполнитель из словаря, "
+            "не удалённый и не тот же самый.\n\n"
+            "База меняется сразу, и в ответе карточка эталона. Папки альбомов переименуются, "
+            "а теги перепишутся в фоне. В журнал идёт запись «Слияние» с ID и именем "
+            "слитого и ID перешедших альбомов. Нужна роль «Редактирование»."
+        ),
+        request=ArtistMergeSerializer,
+        responses={
+            200: ArtistDetailSerializer,
+            400: OpenApiResponse(
+                EDIT_ERRORS,
+                description=(
+                    "Эталон не найден или совпадает с исполнителем — ошибка под `into`; "
+                    "альбом повторяется или папка занята — в `non_field_errors`."
+                ),
+                examples=[
+                    OpenApiExample(
+                        "Такой альбом уже есть",
+                        value={
+                            "non_field_errors": [
+                                "У «The Beatles» уже есть «Help!» с тем же изданием и качеством."
+                            ]
+                        },
+                    ),
+                    OpenApiExample(
+                        "Папка занята",
+                        value={
+                            "non_field_errors": ["Папка «The Beatles/1965 - Help!» уже занята."]
+                        },
+                    ),
+                    OpenApiExample(
+                        "Слияние с самим собой",
+                        value={"into": ["Исполнителя нельзя слить с самим собой."]},
+                    ),
+                ],
+            ),
+            401: NO_TOKEN,
+            403: OpenApiResponse(description="Нет права объединять исполнителей."),
+            404: NO_ARTIST,
+        },
+    )
+    @action(detail=True, methods=["post"])
+    def merge(self, request: Request, pk: str) -> Response:
+        """Сливает исполнителя с эталоном."""
+        source = self.get_object()
+        serializer = self.get_serializer(source, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        target = cast(Artist, serializer.validated_data["into"])
+        # После слияния записи слитого уже нет, поэтому всё для журнала берём заранее.
+        message = f"Исполнитель «{source}» влит в «{target}»."
+        details = {
+            "merged": {"id": source.pk, "name": source.name},
+            "albums": sorted(Album.objects.filter(artist=source).values_list("pk", flat=True)),
+        }
+        with transaction.atomic():
+            album_ids = merge_artists(source, target)
+            record(
+                JournalAction.MERGE,
+                user=request.user,
+                target=target,
+                message=message,
+                details=details,
+            )
+            # Задачи стартуют, только когда слияние уже в базе: иначе они увидят старые значения.
+            for album_id in sorted(album_ids):
+                transaction.on_commit(partial(sync_album_files.delay, album_id))
+        card = ArtistDetailSerializer(
+            self.get_queryset().get(pk=target.pk), context=self.get_serializer_context()
+        )
+        return Response(card.data)
