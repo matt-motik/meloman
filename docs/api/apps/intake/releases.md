@@ -2,7 +2,7 @@
 
 ---
 
-<div id="Marking"></div>
+<div id="marking"></div>
 
 ## Marking
 
@@ -23,7 +23,7 @@ Attributes:
 
 ---
 
-<div id="Lookup"></div>
+<div id="lookup"></div>
 
 ## Lookup
 
@@ -44,7 +44,7 @@ Attributes:
 
 ---
 
-<div id="Lookup-exact"></div>
+<div id="lookup-exact"></div>
 
 ## Lookup.exact
 

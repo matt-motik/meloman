@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ChosenTrack"></div>
+<div id="chosentrack"></div>
 
 ## ChosenTrack
 
@@ -27,7 +27,7 @@ Attributes:
 
 ---
 
-<div id="ChosenAlbum"></div>
+<div id="chosenalbum"></div>
 
 ## ChosenAlbum
 
@@ -55,7 +55,7 @@ Attributes:
 
 ---
 
-<div id="ChosenAlbum-has_names"></div>
+<div id="chosenalbum-has_names"></div>
 
 ## ChosenAlbum.has_names
 

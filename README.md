@@ -1007,19 +1007,19 @@ TOTAL                               6508      0   1478      0   100%
 | Модуль | Функция/Класс | Краткое описание |
 |--------|---------------|------------------|
 | [**`apps/audio/cue.py`**](docs/api/apps/audio/cue.md) | | |
-| | [📦 CueError](docs/api/apps/audio/cue.md#CueError) | CUE нельзя использовать: он испорчен или не сходится с файлами. |
-| | [📦 CueTrack](docs/api/apps/audio/cue.md#CueTrack) | Трек из CUE. |
-| | [⚙️ CueTrack.start_ms](docs/api/apps/audio/cue.md#CueTrack-start_ms) | Начало трека в миллисекундах. |
-| | [⚙️ CueTrack.pregap_ms](docs/api/apps/audio/cue.md#CueTrack-pregap_ms) | Начало паузы перед треком в миллисекундах. |
-| | [📦 CueFile](docs/api/apps/audio/cue.md#CueFile) | Аудиофайл из строки `FILE` и треки внутри него. |
-| | [📦 CueSheet](docs/api/apps/audio/cue.md#CueSheet) | Разобранный CUE. |
-| | [⚙️ CueSheet.tracks](docs/api/apps/audio/cue.md#CueSheet-tracks) | Все треки по порядку, из всех файлов. |
-| | [📦 CueMatch](docs/api/apps/audio/cue.md#CueMatch) | Какой файл папки стоит за каждой строкой `FILE`. |
-| | [📦 ChosenCue](docs/api/apps/audio/cue.md#ChosenCue) | CUE, по которому режется альбом. |
-| | [📦 CueChoice](docs/api/apps/audio/cue.md#CueChoice) | Что получилось из всех CUE одной папки. |
-| | [📦 TrackSpan](docs/api/apps/audio/cue.md#TrackSpan) | Трек образа: в каком файле и с какого по какой кадр. |
-| | [⚙️ TrackSpan.start_ms](docs/api/apps/audio/cue.md#TrackSpan-start_ms) | Начало трека в миллисекундах. |
-| | [⚙️ TrackSpan.end_ms](docs/api/apps/audio/cue.md#TrackSpan-end_ms) | Конец трека в миллисекундах. |
+| | [📦 CueError](docs/api/apps/audio/cue.md#cueerror) | CUE нельзя использовать: он испорчен или не сходится с файлами. |
+| | [📦 CueTrack](docs/api/apps/audio/cue.md#cuetrack) | Трек из CUE. |
+| | [⚙️ CueTrack.start_ms](docs/api/apps/audio/cue.md#cuetrack-start_ms) | Начало трека в миллисекундах. |
+| | [⚙️ CueTrack.pregap_ms](docs/api/apps/audio/cue.md#cuetrack-pregap_ms) | Начало паузы перед треком в миллисекундах. |
+| | [📦 CueFile](docs/api/apps/audio/cue.md#cuefile) | Аудиофайл из строки `FILE` и треки внутри него. |
+| | [📦 CueSheet](docs/api/apps/audio/cue.md#cuesheet) | Разобранный CUE. |
+| | [⚙️ CueSheet.tracks](docs/api/apps/audio/cue.md#cuesheet-tracks) | Все треки по порядку, из всех файлов. |
+| | [📦 CueMatch](docs/api/apps/audio/cue.md#cuematch) | Какой файл папки стоит за каждой строкой `FILE`. |
+| | [📦 ChosenCue](docs/api/apps/audio/cue.md#chosencue) | CUE, по которому режется альбом. |
+| | [📦 CueChoice](docs/api/apps/audio/cue.md#cuechoice) | Что получилось из всех CUE одной папки. |
+| | [📦 TrackSpan](docs/api/apps/audio/cue.md#trackspan) | Трек образа: в каком файле и с какого по какой кадр. |
+| | [⚙️ TrackSpan.start_ms](docs/api/apps/audio/cue.md#trackspan-start_ms) | Начало трека в миллисекундах. |
+| | [⚙️ TrackSpan.end_ms](docs/api/apps/audio/cue.md#trackspan-end_ms) | Конец трека в миллисекундах. |
 | | [🔧 parse_cue](docs/api/apps/audio/cue.md#parse_cue) | Разбирает текст CUE. |
 | | [🔧 read_cue](docs/api/apps/audio/cue.md#read_cue) | Читает CUE с диска в любой из привычных кодировок. |
 | | [🔧 match_files](docs/api/apps/audio/cue.md#match_files) | Находит в папке файлы, на которые ссылаются строки `FILE`. |
@@ -1034,23 +1034,23 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 fix](docs/api/apps/audio/encoding.md#fix) | Исправляет строку, если она испорчена, и оставляет как есть, если нет. |
 | | [🔧 decode_bytes](docs/api/apps/audio/encoding.md#decode_bytes) | Раскодирует текстовый файл (например, CUE) в неизвестной кодировке. |
 | [**`apps/audio/names.py`**](docs/api/apps/audio/names.md) | | |
-| | [📦 NamePattern](docs/api/apps/audio/names.md#NamePattern) | Шаблон имени и его достоверность. |
-| | [📦 QualityMarker](docs/api/apps/audio/names.md#QualityMarker) | Пометка качества из имени: что заявлено, чтобы сверить с файлами. |
-| | [📦 FolderName](docs/api/apps/audio/names.md#FolderName) | Что удалось понять из имени папки альбома. |
-| | [📦 ArtistFolderName](docs/api/apps/audio/names.md#ArtistFolderName) | Имя папки исполнителя: `Sirenia [restored]` → «Sirenia» и издание «restored». |
-| | [📦 FileName](docs/api/apps/audio/names.md#FileName) | Что удалось понять из имени аудиофайла (без расширения). |
+| | [📦 NamePattern](docs/api/apps/audio/names.md#namepattern) | Шаблон имени и его достоверность. |
+| | [📦 QualityMarker](docs/api/apps/audio/names.md#qualitymarker) | Пометка качества из имени: что заявлено, чтобы сверить с файлами. |
+| | [📦 FolderName](docs/api/apps/audio/names.md#foldername) | Что удалось понять из имени папки альбома. |
+| | [📦 ArtistFolderName](docs/api/apps/audio/names.md#artistfoldername) | Имя папки исполнителя: `Sirenia [restored]` → «Sirenia» и издание «restored». |
+| | [📦 FileName](docs/api/apps/audio/names.md#filename) | Что удалось понять из имени аудиофайла (без расширения). |
 | | [🔧 parse_folder_name](docs/api/apps/audio/names.md#parse_folder_name) | Разбирает имя папки альбома. |
 | | [🔧 parse_artist_folder](docs/api/apps/audio/names.md#parse_artist_folder) | Разбирает имя папки исполнителя: хвосты в скобках — это издание, а не имя. |
 | | [🔧 parse_file_name](docs/api/apps/audio/names.md#parse_file_name) | Разбирает имя аудиофайла без расширения. |
 | | [🔧 parse_quality](docs/api/apps/audio/names.md#parse_quality) | Разбирает пометку качества: «24Bit-96kHz», «DSD256», «MP3 320», «FLAC». |
 | [**`apps/audio/split.py`**](docs/api/apps/audio/split.md) | | |
-| | [📦 SplitError](docs/api/apps/audio/split.md#SplitError) | Образ нарезать не удалось; сообщение — для человека. |
-| | [📦 Cut](docs/api/apps/audio/split.md#Cut) | Один трек, который нужно вырезать из образа. |
+| | [📦 SplitError](docs/api/apps/audio/split.md#spliterror) | Образ нарезать не удалось; сообщение — для человека. |
+| | [📦 Cut](docs/api/apps/audio/split.md#cut) | Один трек, который нужно вырезать из образа. |
 | | [🔧 cut_image](docs/api/apps/audio/split.md#cut_image) | Режет образ на FLAC-треки той же частоты и разрядности и сверяет каждый с образом. |
 | [**`apps/audio/tags.py`**](docs/api/apps/audio/tags.md) | | |
-| | [📦 AudioReadError](docs/api/apps/audio/tags.md#AudioReadError) | Файл не удалось прочитать как аудио. |
-| | [📦 AudioFile](docs/api/apps/audio/tags.md#AudioFile) | Аудиофайл: технические свойства и теги. |
-| | [⚙️ AudioFile.first](docs/api/apps/audio/tags.md#AudioFile-first) | Первое значение тега или пустая строка. |
+| | [📦 AudioReadError](docs/api/apps/audio/tags.md#audioreaderror) | Файл не удалось прочитать как аудио. |
+| | [📦 AudioFile](docs/api/apps/audio/tags.md#audiofile) | Аудиофайл: технические свойства и теги. |
+| | [⚙️ AudioFile.first](docs/api/apps/audio/tags.md#audiofile-first) | Первое значение тега или пустая строка. |
 | | [🔧 read_audio](docs/api/apps/audio/tags.md#read_audio) | Читает аудиофайл. |
 | | [🔧 read_picture](docs/api/apps/audio/tags.md#read_picture) | Читает обложку из тегов файла: отмеченную как лицевую, а если её нет — первую. |
 | | [🔧 open_audio](docs/api/apps/audio/tags.md#open_audio) | Открывает файл и определяет формат по содержимому, а не по расширению. |
@@ -1058,30 +1058,30 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 split_number](docs/api/apps/audio/tags.md#split_number) | Разбирает номер трека или диска: «3/12» → (3, 12), «03» → (3, None). |
 | | [🔧 raw_tags](docs/api/apps/audio/tags.md#raw_tags) | Теги файла как пары «ключ, значение» и признак встроенной обложки. |
 | [**`apps/audio/writer.py`**](docs/api/apps/audio/writer.md) | | |
-| | [📦 TagWriteError](docs/api/apps/audio/writer.md#TagWriteError) | Теги записать не удалось; сообщение — для человека. |
-| | [📦 Names](docs/api/apps/audio/writer.md#Names) | Как один тег называется в каждом семействе форматов; пусто — там такого тега нет. |
-| | [📦 TagValues](docs/api/apps/audio/writer.md#TagValues) | Свои теги трека. Пустая строка или None — тега в файле быть не должно. |
+| | [📦 TagWriteError](docs/api/apps/audio/writer.md#tagwriteerror) | Теги записать не удалось; сообщение — для человека. |
+| | [📦 Names](docs/api/apps/audio/writer.md#names) | Как один тег называется в каждом семействе форматов; пусто — там такого тега нет. |
+| | [📦 TagValues](docs/api/apps/audio/writer.md#tagvalues) | Свои теги трека. Пустая строка или None — тега в файле быть не должно. |
 | | [🔧 write_tags](docs/api/apps/audio/writer.md#write_tags) | Записывает свои теги в файл и сбрасывает остальные, кроме белого списка. |
 | [**`apps/audit/admin.py`**](docs/api/apps/audit/admin.md) | | |
-| | [📦 JournalEntryAdmin](docs/api/apps/audit/admin.md#JournalEntryAdmin) | Журнал только читается: записи не добавляются и не правятся вручную. |
-| | [⚙️ JournalEntryAdmin.target](docs/api/apps/audit/admin.md#JournalEntryAdmin-target) | Имя объекта со ссылкой на его страницу в Admin, если такая есть. |
+| | [📦 JournalEntryAdmin](docs/api/apps/audit/admin.md#journalentryadmin) | Журнал только читается: записи не добавляются и не правятся вручную. |
+| | [⚙️ JournalEntryAdmin.target](docs/api/apps/audit/admin.md#journalentryadmin-target) | Имя объекта со ссылкой на его страницу в Admin, если такая есть. |
 | [**`apps/audit/apps.py`**](docs/api/apps/audit/apps.md) | | |
-| | [📦 AuditConfig](docs/api/apps/audit/apps.md#AuditConfig) | Журнал действий пользователей и фоновых задач. |
+| | [📦 AuditConfig](docs/api/apps/audit/apps.md#auditconfig) | Журнал действий пользователей и фоновых задач. |
 | [**`apps/audit/filters.py`**](docs/api/apps/audit/filters.md) | | |
-| | [📦 JournalFilter](docs/api/apps/audit/filters.md#JournalFilter) | Фильтры журнала: кто, что, когда и с каким объектом. |
-| | [⚙️ JournalFilter.filter_object_type](docs/api/apps/audit/filters.md#JournalFilter-filter_object_type) | Тип объекта в записи `приложение.модель`, как в ответе API. |
+| | [📦 JournalFilter](docs/api/apps/audit/filters.md#journalfilter) | Фильтры журнала: кто, что, когда и с каким объектом. |
+| | [⚙️ JournalFilter.filter_object_type](docs/api/apps/audit/filters.md#journalfilter-filter_object_type) | Тип объекта в записи `приложение.модель`, как в ответе API. |
 | [**`apps/audit/journal.py`**](docs/api/apps/audit/journal.md) | | |
 | | [🔧 record](docs/api/apps/audit/journal.md#record) | Добавляет запись в журнал. |
 | [**`apps/audit/models.py`**](docs/api/apps/audit/models.md) | | |
-| | [📦 JournalAction](docs/api/apps/audit/models.md#JournalAction) | Что произошло. |
-| | [📦 JournalEntry](docs/api/apps/audit/models.md#JournalEntry) | Запись журнала действий. |
+| | [📦 JournalAction](docs/api/apps/audit/models.md#journalaction) | Что произошло. |
+| | [📦 JournalEntry](docs/api/apps/audit/models.md#journalentry) | Запись журнала действий. |
 | [**`apps/audit/serializers.py`**](docs/api/apps/audit/serializers.md) | | |
-| | [📦 JournalUserSerializer](docs/api/apps/audit/serializers.md#JournalUserSerializer) | Кто сделал: ID и логин. |
-| | [📦 JournalTargetSerializer](docs/api/apps/audit/serializers.md#JournalTargetSerializer) | Объект действия: по типу и ID фронтенд строит ссылку, имя — снимок на момент действия. |
-| | [📦 JournalEntrySerializer](docs/api/apps/audit/serializers.md#JournalEntrySerializer) | Запись журнала. |
-| | [⚙️ JournalEntrySerializer.get_target](docs/api/apps/audit/serializers.md#JournalEntrySerializer-get_target) | Объект действия или None, если действие ни к чему не привязано. |
+| | [📦 JournalUserSerializer](docs/api/apps/audit/serializers.md#journaluserserializer) | Кто сделал: ID и логин. |
+| | [📦 JournalTargetSerializer](docs/api/apps/audit/serializers.md#journaltargetserializer) | Объект действия: по типу и ID фронтенд строит ссылку, имя — снимок на момент действия. |
+| | [📦 JournalEntrySerializer](docs/api/apps/audit/serializers.md#journalentryserializer) | Запись журнала. |
+| | [⚙️ JournalEntrySerializer.get_target](docs/api/apps/audit/serializers.md#journalentryserializer-get_target) | Объект действия или None, если действие ни к чему не привязано. |
 | [**`apps/catalog/apps.py`**](docs/api/apps/catalog/apps.md) | | |
-| | [📦 CatalogConfig](docs/api/apps/catalog/apps.md#CatalogConfig) | Исполнители, альбомы и треки коллекции, корзина. |
+| | [📦 CatalogConfig](docs/api/apps/catalog/apps.md#catalogconfig) | Исполнители, альбомы и треки коллекции, корзина. |
 | [**`apps/catalog/artists.py`**](docs/api/apps/catalog/artists.md) | | |
 | | [🔧 artist_album_ids](docs/api/apps/catalog/artists.md#artist_album_ids) | Альбомы исполнителя, которые не в корзине: их файлам нужны новые теги. |
 | | [🔧 add_alias](docs/api/apps/catalog/artists.md#add_alias) | Запоминает написание как псевдоним исполнителя: по нему разбор и дальше его узнает. |
@@ -1094,76 +1094,76 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 layout_problems](docs/api/apps/catalog/files.md#layout_problems) | Что мешает уложить альбом по шаблону: ошибка шаблона или занятая папка. |
 | | [🔧 relayout_album](docs/api/apps/catalog/files.md#relayout_album) | Приводит папку и файлы альбома на диске к раскладке из базы. |
 | [**`apps/catalog/filters.py`**](docs/api/apps/catalog/filters.md) | | |
-| | [📦 AlbumFilter](docs/api/apps/catalog/filters.md#AlbumFilter) | Фильтры альбомов: исполнитель, жанр, год и формат файлов. |
-| | [⚙️ AlbumFilter.filter_audio_format](docs/api/apps/catalog/filters.md#AlbumFilter-filter_audio_format) | Альбомы с треками нужного формата. |
-| | [📦 TrackFilter](docs/api/apps/catalog/filters.md#TrackFilter) | Фильтры треков: альбом, исполнитель трека, жанр и формат. |
+| | [📦 AlbumFilter](docs/api/apps/catalog/filters.md#albumfilter) | Фильтры альбомов: исполнитель, жанр, год и формат файлов. |
+| | [⚙️ AlbumFilter.filter_audio_format](docs/api/apps/catalog/filters.md#albumfilter-filter_audio_format) | Альбомы с треками нужного формата. |
+| | [📦 TrackFilter](docs/api/apps/catalog/filters.md#trackfilter) | Фильтры треков: альбом, исполнитель трека, жанр и формат. |
 | [**`apps/catalog/genres.py`**](docs/api/apps/catalog/genres.md) | | |
 | | [🔧 known_genres](docs/api/apps/catalog/genres.md#known_genres) | Жанры коллекции: написание без учёта регистра → как оно уже записано. |
 | [**`apps/catalog/keys.py`**](docs/api/apps/catalog/keys.md) | | |
 | | [🔧 artist_key](docs/api/apps/catalog/keys.md#artist_key) | Ключ для сравнения имён: «The Beatles» и «BEATLES» → «beatles». |
 | [**`apps/catalog/layout.py`**](docs/api/apps/catalog/layout.md) | | |
-| | [📦 LayoutError](docs/api/apps/catalog/layout.md#LayoutError) | Раскладку построить нельзя; сообщение — для человека. |
-| | [📦 AlbumValues](docs/api/apps/catalog/layout.md#AlbumValues) | Значения альбома для подстановки в шаблон; пустое значение — подстановки нет. |
-| | [📦 TrackValues](docs/api/apps/catalog/layout.md#TrackValues) | Трек для раскладки. |
-| | [📦 Layout](docs/api/apps/catalog/layout.md#Layout) | Куда ляжет альбом. |
+| | [📦 LayoutError](docs/api/apps/catalog/layout.md#layouterror) | Раскладку построить нельзя; сообщение — для человека. |
+| | [📦 AlbumValues](docs/api/apps/catalog/layout.md#albumvalues) | Значения альбома для подстановки в шаблон; пустое значение — подстановки нет. |
+| | [📦 TrackValues](docs/api/apps/catalog/layout.md#trackvalues) | Трек для раскладки. |
+| | [📦 Layout](docs/api/apps/catalog/layout.md#layout) | Куда ляжет альбом. |
 | | [🔧 build_layout](docs/api/apps/catalog/layout.md#build_layout) | Строит пути альбома и его треков по шаблону папок. |
 | [**`apps/catalog/models.py`**](docs/api/apps/catalog/models.md) | | |
 | | [🔧 trigram_index](docs/api/apps/catalog/models.md#trigram_index) | Триграммный индекс по полю без учёта регистра — для поиска похожих имён. |
-| | [📦 TrashQuerySet](docs/api/apps/catalog/models.md#TrashQuerySet) | Отбор записей по отметке удаления в корзину. |
-| | [⚙️ TrashQuerySet.active](docs/api/apps/catalog/models.md#TrashQuerySet-active) | Записи, которые не в корзине. |
-| | [⚙️ TrashQuerySet.trashed](docs/api/apps/catalog/models.md#TrashQuerySet-trashed) | Записи в корзине. |
-| | [📦 AudioFormat](docs/api/apps/catalog/models.md#AudioFormat) | Поддерживаемые форматы аудиофайлов. Подпись идёт и в запись качества: «WV 24-96». |
+| | [📦 TrashQuerySet](docs/api/apps/catalog/models.md#trashqueryset) | Отбор записей по отметке удаления в корзину. |
+| | [⚙️ TrashQuerySet.active](docs/api/apps/catalog/models.md#trashqueryset-active) | Записи, которые не в корзине. |
+| | [⚙️ TrashQuerySet.trashed](docs/api/apps/catalog/models.md#trashqueryset-trashed) | Записи в корзине. |
+| | [📦 AudioFormat](docs/api/apps/catalog/models.md#audioformat) | Поддерживаемые форматы аудиофайлов. Подпись идёт и в запись качества: «WV 24-96». |
 | | [🔧 quality_label](docs/api/apps/catalog/models.md#quality_label) | Качество в записи для имени папки: «FLAC 16-44», «DSD64», «MP3 320». |
-| | [📦 AudioProperties](docs/api/apps/catalog/models.md#AudioProperties) | Технические свойства аудиофайла: общие для трека коллекции и файла кандидата. |
-| | [⚙️ AudioProperties.quality](docs/api/apps/catalog/models.md#AudioProperties-quality) | Качество файла: «FLAC 24-96», «DSD64», «MP3 320». |
-| | [⚙️ AudioProperties.duration](docs/api/apps/catalog/models.md#AudioProperties-duration) | Длительность для человека: «3:25», «1:02:07». |
-| | [📦 Artist](docs/api/apps/catalog/models.md#Artist) | Исполнитель — эталонная запись словаря. |
-| | [⚙️ Artist.save](docs/api/apps/catalog/models.md#Artist-save) | Сохраняет исполнителя, пересчитывая ключ имени. |
-| | [📦 ArtistAlias](docs/api/apps/catalog/models.md#ArtistAlias) | Другое написание имени исполнителя, которое разбор сразу узнаёт. |
-| | [⚙️ ArtistAlias.save](docs/api/apps/catalog/models.md#ArtistAlias-save) | Сохраняет псевдоним, пересчитывая ключ имени. |
-| | [📦 Album](docs/api/apps/catalog/models.md#Album) | Альбом в коллекции. |
-| | [📦 Track](docs/api/apps/catalog/models.md#Track) | Трек альбома в коллекции. |
-| | [📦 TrackArtist](docs/api/apps/catalog/models.md#TrackArtist) | Исполнитель трека с порядком: «A feat. B» — не то же, что «B feat. A». |
+| | [📦 AudioProperties](docs/api/apps/catalog/models.md#audioproperties) | Технические свойства аудиофайла: общие для трека коллекции и файла кандидата. |
+| | [⚙️ AudioProperties.quality](docs/api/apps/catalog/models.md#audioproperties-quality) | Качество файла: «FLAC 24-96», «DSD64», «MP3 320». |
+| | [⚙️ AudioProperties.duration](docs/api/apps/catalog/models.md#audioproperties-duration) | Длительность для человека: «3:25», «1:02:07». |
+| | [📦 Artist](docs/api/apps/catalog/models.md#artist) | Исполнитель — эталонная запись словаря. |
+| | [⚙️ Artist.save](docs/api/apps/catalog/models.md#artist-save) | Сохраняет исполнителя, пересчитывая ключ имени. |
+| | [📦 ArtistAlias](docs/api/apps/catalog/models.md#artistalias) | Другое написание имени исполнителя, которое разбор сразу узнаёт. |
+| | [⚙️ ArtistAlias.save](docs/api/apps/catalog/models.md#artistalias-save) | Сохраняет псевдоним, пересчитывая ключ имени. |
+| | [📦 Album](docs/api/apps/catalog/models.md#album) | Альбом в коллекции. |
+| | [📦 Track](docs/api/apps/catalog/models.md#track) | Трек альбома в коллекции. |
+| | [📦 TrackArtist](docs/api/apps/catalog/models.md#trackartist) | Исполнитель трека с порядком: «A feat. B» — не то же, что «B feat. A». |
 | [**`apps/catalog/quality.py`**](docs/api/apps/catalog/quality.md) | | |
-| | [📦 QualityItem](docs/api/apps/catalog/quality.md#QualityItem) | Файл, у которого можно узнать качество: аудиофайл, трек кандидата или трек коллекции. |
-| | [⚙️ QualityItem.format](docs/api/apps/catalog/quality.md#QualityItem-format) | Формат файла. |
-| | [⚙️ QualityItem.sample_rate](docs/api/apps/catalog/quality.md#QualityItem-sample_rate) | Частота дискретизации, Гц. |
-| | [⚙️ QualityItem.bit_depth](docs/api/apps/catalog/quality.md#QualityItem-bit_depth) | Разрядность; None у DSD и форматов со сжатием. |
-| | [⚙️ QualityItem.bitrate](docs/api/apps/catalog/quality.md#QualityItem-bitrate) | Битрейт, кбит/с, — только у форматов со сжатием. |
-| | [📦 FileQuality](docs/api/apps/catalog/quality.md#FileQuality) | Свойства файла, которого ещё нет: каким он станет после обработки. |
-| | [📦 AlbumQuality](docs/api/apps/catalog/quality.md#AlbumQuality) | Качество альбома. |
+| | [📦 QualityItem](docs/api/apps/catalog/quality.md#qualityitem) | Файл, у которого можно узнать качество: аудиофайл, трек кандидата или трек коллекции. |
+| | [⚙️ QualityItem.format](docs/api/apps/catalog/quality.md#qualityitem-format) | Формат файла. |
+| | [⚙️ QualityItem.sample_rate](docs/api/apps/catalog/quality.md#qualityitem-sample_rate) | Частота дискретизации, Гц. |
+| | [⚙️ QualityItem.bit_depth](docs/api/apps/catalog/quality.md#qualityitem-bit_depth) | Разрядность; None у DSD и форматов со сжатием. |
+| | [⚙️ QualityItem.bitrate](docs/api/apps/catalog/quality.md#qualityitem-bitrate) | Битрейт, кбит/с, — только у форматов со сжатием. |
+| | [📦 FileQuality](docs/api/apps/catalog/quality.md#filequality) | Свойства файла, которого ещё нет: каким он станет после обработки. |
+| | [📦 AlbumQuality](docs/api/apps/catalog/quality.md#albumquality) | Качество альбома. |
 | | [🔧 album_quality](docs/api/apps/catalog/quality.md#album_quality) | Качество альбома: берётся самый частый вид, у lossy — средний битрейт. |
 | [**`apps/catalog/serializers.py`**](docs/api/apps/catalog/serializers.md) | | |
-| | [📦 AlbumArtistSerializer](docs/api/apps/catalog/serializers.md#AlbumArtistSerializer) | Исполнитель альбома: ID, имя и уточнение для одноимённых. |
-| | [📦 AddedBySerializer](docs/api/apps/catalog/serializers.md#AddedBySerializer) | Пользователь, который добавил альбом: ID и логин. |
-| | [📦 AlbumRefSerializer](docs/api/apps/catalog/serializers.md#AlbumRefSerializer) | Альбом, к которому относится трек. |
-| | [📦 AlbumSerializer](docs/api/apps/catalog/serializers.md#AlbumSerializer) | Альбом в списке медиатеки. |
-| | [📦 DiscTrackSerializer](docs/api/apps/catalog/serializers.md#DiscTrackSerializer) | Трек на диске альбома. |
-| | [📦 DiscSerializer](docs/api/apps/catalog/serializers.md#DiscSerializer) | Диск альбома с треками по порядку. |
-| | [📦 AlbumDetailSerializer](docs/api/apps/catalog/serializers.md#AlbumDetailSerializer) | Карточка альбома: издание, место в коллекции и треки по дискам. |
-| | [⚙️ AlbumDetailSerializer.get_discs](docs/api/apps/catalog/serializers.md#AlbumDetailSerializer-get_discs) | Треки альбома, разложенные по дискам. |
-| | [📦 TrackSerializer](docs/api/apps/catalog/serializers.md#TrackSerializer) | Трек в общем списке: с альбомом и номером диска. |
+| | [📦 AlbumArtistSerializer](docs/api/apps/catalog/serializers.md#albumartistserializer) | Исполнитель альбома: ID, имя и уточнение для одноимённых. |
+| | [📦 AddedBySerializer](docs/api/apps/catalog/serializers.md#addedbyserializer) | Пользователь, который добавил альбом: ID и логин. |
+| | [📦 AlbumRefSerializer](docs/api/apps/catalog/serializers.md#albumrefserializer) | Альбом, к которому относится трек. |
+| | [📦 AlbumSerializer](docs/api/apps/catalog/serializers.md#albumserializer) | Альбом в списке медиатеки. |
+| | [📦 DiscTrackSerializer](docs/api/apps/catalog/serializers.md#disctrackserializer) | Трек на диске альбома. |
+| | [📦 DiscSerializer](docs/api/apps/catalog/serializers.md#discserializer) | Диск альбома с треками по порядку. |
+| | [📦 AlbumDetailSerializer](docs/api/apps/catalog/serializers.md#albumdetailserializer) | Карточка альбома: издание, место в коллекции и треки по дискам. |
+| | [⚙️ AlbumDetailSerializer.get_discs](docs/api/apps/catalog/serializers.md#albumdetailserializer-get_discs) | Треки альбома, разложенные по дискам. |
+| | [📦 TrackSerializer](docs/api/apps/catalog/serializers.md#trackserializer) | Трек в общем списке: с альбомом и номером диска. |
 | | [🔧 changed_fields](docs/api/apps/catalog/serializers.md#changed_fields) | Поля из правки, значение которых отличается от сохранённого. |
-| | [📦 AlbumUpdateSerializer](docs/api/apps/catalog/serializers.md#AlbumUpdateSerializer) | Правка альбома; в ответ отдаётся карточка альбома. |
-| | [⚙️ AlbumUpdateSerializer.validate_country](docs/api/apps/catalog/serializers.md#AlbumUpdateSerializer-validate_country) | Код страны — в верхнем регистре. |
-| | [⚙️ AlbumUpdateSerializer.validate](docs/api/apps/catalog/serializers.md#AlbumUpdateSerializer-validate) | Проверяет, что такого альбома в коллекции ещё нет, а папка по шаблону свободна. |
-| | [📦 TrackUpdateSerializer](docs/api/apps/catalog/serializers.md#TrackUpdateSerializer) | Правка трека; в ответ отдаётся трек. |
-| | [⚙️ TrackUpdateSerializer.validate](docs/api/apps/catalog/serializers.md#TrackUpdateSerializer-validate) | Проверяет, что позиция (диск и номер) свободна и папка альбома по шаблону не занята. |
-| | [📦 ArtistSerializer](docs/api/apps/catalog/serializers.md#ArtistSerializer) | Исполнитель в списке словаря. |
-| | [📦 ArtistAliasSerializer](docs/api/apps/catalog/serializers.md#ArtistAliasSerializer) | Псевдоним исполнителя: другое написание его имени. |
-| | [📦 ArtistAlbumSerializer](docs/api/apps/catalog/serializers.md#ArtistAlbumSerializer) | Альбом исполнителя в его карточке. |
-| | [📦 ArtistDetailSerializer](docs/api/apps/catalog/serializers.md#ArtistDetailSerializer) | Карточка исполнителя: псевдонимы и альбомы, которые не в корзине. |
-| | [📦 ArtistWriteSerializer](docs/api/apps/catalog/serializers.md#ArtistWriteSerializer) | Добавление и правка исполнителя; в ответ отдаётся карточка. |
-| | [⚙️ ArtistWriteSerializer.validate](docs/api/apps/catalog/serializers.md#ArtistWriteSerializer-validate) | Проверяет, что такого исполнителя ещё нет, а папки его альбомов по шаблону свободны. |
-| | [📦 ArtistMergeSerializer](docs/api/apps/catalog/serializers.md#ArtistMergeSerializer) | Слияние исполнителя с эталоном; исполнитель — это `instance`. |
-| | [⚙️ ArtistMergeSerializer.validate_into](docs/api/apps/catalog/serializers.md#ArtistMergeSerializer-validate_into) | Исполнителя нельзя слить с ним самим. |
-| | [⚙️ ArtistMergeSerializer.validate](docs/api/apps/catalog/serializers.md#ArtistMergeSerializer-validate) | Проверяет, что у эталона нет таких же альбомов, а папки по шаблону свободны. |
-| | [📦 TrashUserSerializer](docs/api/apps/catalog/serializers.md#TrashUserSerializer) | Пользователь, который убрал альбом или отклонил кандидата: ID и логин. |
-| | [📦 TrashedAlbumSerializer](docs/api/apps/catalog/serializers.md#TrashedAlbumSerializer) | Альбом в перечне корзины. |
-| | [📦 RejectedInTrashSerializer](docs/api/apps/catalog/serializers.md#RejectedInTrashSerializer) | Отклонённый кандидат с папкой в корзине. |
-| | [📦 TrashContentsSerializer](docs/api/apps/catalog/serializers.md#TrashContentsSerializer) | Перечень корзины: альбомы и отклонённые кандидаты, новые сверху. |
-| | [📦 TrashPurgeSerializer](docs/api/apps/catalog/serializers.md#TrashPurgeSerializer) | Что очистить: ID из перечня корзины. Оба списка обязательны, но могут быть пустыми. |
-| | [📦 TrashPurgeResultSerializer](docs/api/apps/catalog/serializers.md#TrashPurgeResultSerializer) | Сколько удалено при очистке корзины. |
+| | [📦 AlbumUpdateSerializer](docs/api/apps/catalog/serializers.md#albumupdateserializer) | Правка альбома; в ответ отдаётся карточка альбома. |
+| | [⚙️ AlbumUpdateSerializer.validate_country](docs/api/apps/catalog/serializers.md#albumupdateserializer-validate_country) | Код страны — в верхнем регистре. |
+| | [⚙️ AlbumUpdateSerializer.validate](docs/api/apps/catalog/serializers.md#albumupdateserializer-validate) | Проверяет, что такого альбома в коллекции ещё нет, а папка по шаблону свободна. |
+| | [📦 TrackUpdateSerializer](docs/api/apps/catalog/serializers.md#trackupdateserializer) | Правка трека; в ответ отдаётся трек. |
+| | [⚙️ TrackUpdateSerializer.validate](docs/api/apps/catalog/serializers.md#trackupdateserializer-validate) | Проверяет, что позиция (диск и номер) свободна и папка альбома по шаблону не занята. |
+| | [📦 ArtistSerializer](docs/api/apps/catalog/serializers.md#artistserializer) | Исполнитель в списке словаря. |
+| | [📦 ArtistAliasSerializer](docs/api/apps/catalog/serializers.md#artistaliasserializer) | Псевдоним исполнителя: другое написание его имени. |
+| | [📦 ArtistAlbumSerializer](docs/api/apps/catalog/serializers.md#artistalbumserializer) | Альбом исполнителя в его карточке. |
+| | [📦 ArtistDetailSerializer](docs/api/apps/catalog/serializers.md#artistdetailserializer) | Карточка исполнителя: псевдонимы и альбомы, которые не в корзине. |
+| | [📦 ArtistWriteSerializer](docs/api/apps/catalog/serializers.md#artistwriteserializer) | Добавление и правка исполнителя; в ответ отдаётся карточка. |
+| | [⚙️ ArtistWriteSerializer.validate](docs/api/apps/catalog/serializers.md#artistwriteserializer-validate) | Проверяет, что такого исполнителя ещё нет, а папки его альбомов по шаблону свободны. |
+| | [📦 ArtistMergeSerializer](docs/api/apps/catalog/serializers.md#artistmergeserializer) | Слияние исполнителя с эталоном; исполнитель — это `instance`. |
+| | [⚙️ ArtistMergeSerializer.validate_into](docs/api/apps/catalog/serializers.md#artistmergeserializer-validate_into) | Исполнителя нельзя слить с ним самим. |
+| | [⚙️ ArtistMergeSerializer.validate](docs/api/apps/catalog/serializers.md#artistmergeserializer-validate) | Проверяет, что у эталона нет таких же альбомов, а папки по шаблону свободны. |
+| | [📦 TrashUserSerializer](docs/api/apps/catalog/serializers.md#trashuserserializer) | Пользователь, который убрал альбом или отклонил кандидата: ID и логин. |
+| | [📦 TrashedAlbumSerializer](docs/api/apps/catalog/serializers.md#trashedalbumserializer) | Альбом в перечне корзины. |
+| | [📦 RejectedInTrashSerializer](docs/api/apps/catalog/serializers.md#rejectedintrashserializer) | Отклонённый кандидат с папкой в корзине. |
+| | [📦 TrashContentsSerializer](docs/api/apps/catalog/serializers.md#trashcontentsserializer) | Перечень корзины: альбомы и отклонённые кандидаты, новые сверху. |
+| | [📦 TrashPurgeSerializer](docs/api/apps/catalog/serializers.md#trashpurgeserializer) | Что очистить: ID из перечня корзины. Оба списка обязательны, но могут быть пустыми. |
+| | [📦 TrashPurgeResultSerializer](docs/api/apps/catalog/serializers.md#trashpurgeresultserializer) | Сколько удалено при очистке корзины. |
 | [**`apps/catalog/tagging.py`**](docs/api/apps/catalog/tagging.md) | | |
 | | [🔧 album_tags](docs/api/apps/catalog/tagging.md#album_tags) | Собирает теги каждого трека альбома. |
 | [**`apps/catalog/tasks.py`**](docs/api/apps/catalog/tasks.md) | | |
@@ -1171,7 +1171,7 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 rescan_lms](docs/api/apps/catalog/tasks.md#rescan_lms) | Запускает в LMS сканирование изменений; о результате пишет в журнал. |
 | | [🔧 sync_album_files](docs/api/apps/catalog/tasks.md#sync_album_files) | Приводит папку и файлы альбома к записям в базе: имена по шаблону и теги. |
 | [**`apps/catalog/trash.py`**](docs/api/apps/catalog/trash.md) | | |
-| | [📦 TrashError](docs/api/apps/catalog/trash.md#TrashError) | Действие с корзиной отказано; текст исключения — причина для человека. |
+| | [📦 TrashError](docs/api/apps/catalog/trash.md#trasherror) | Действие с корзиной отказано; текст исключения — причина для человека. |
 | | [🔧 reason](docs/api/apps/catalog/trash.md#reason) | Причина сбоя с файлами для сообщения человеку, без точки на конце. |
 | | [🔧 trash_album](docs/api/apps/catalog/trash.md#trash_album) | Переносит альбом в корзину: папка уезжает в `Trash/collection/`, запись остаётся. |
 | | [🔧 delete_artist](docs/api/apps/catalog/trash.md#delete_artist) | Убирает исполнителя из словаря. |
@@ -1179,20 +1179,20 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 trash_contents](docs/api/apps/catalog/trash.md#trash_contents) | Что лежит в корзине: альбомы и отклонённые кандидаты, новые сверху. |
 | | [🔧 purge](docs/api/apps/catalog/trash.md#purge) | Окончательно удаляет из корзины только то, что человек выбрал в перечне. |
 | [**`apps/catalog/views.py`**](docs/api/apps/catalog/views.md) | | |
-| | [⚙️ GenreListView.get](docs/api/apps/catalog/views.md#GenreListView-get) | Отдаёт жанры коллекции. |
-| | [⚙️ AlbumViewSet.cover](docs/api/apps/catalog/views.md#AlbumViewSet-cover) | Отдаёт обложку альбома из его папки. |
-| | [⚙️ AlbumViewSet.trash](docs/api/apps/catalog/views.md#AlbumViewSet-trash) | Переносит альбом в корзину. |
-| | [⚙️ AlbumViewSet.restore](docs/api/apps/catalog/views.md#AlbumViewSet-restore) | Возвращает альбом из корзины в коллекцию. |
-| | [⚙️ ArtistViewSet.destroy](docs/api/apps/catalog/views.md#ArtistViewSet-destroy) | Удаляет исполнителя, а его альбомы отправляет в корзину. |
-| | [⚙️ ArtistViewSet.merge](docs/api/apps/catalog/views.md#ArtistViewSet-merge) | Сливает исполнителя с эталоном. |
-| | [⚙️ TrashView.get](docs/api/apps/catalog/views.md#TrashView-get) | Отдаёт перечень корзины. |
-| | [⚙️ TrashPurgeView.post](docs/api/apps/catalog/views.md#TrashPurgeView-post) | Очищает корзину от выбранного. |
+| | [⚙️ GenreListView.get](docs/api/apps/catalog/views.md#genrelistview-get) | Отдаёт жанры коллекции. |
+| | [⚙️ AlbumViewSet.cover](docs/api/apps/catalog/views.md#albumviewset-cover) | Отдаёт обложку альбома из его папки. |
+| | [⚙️ AlbumViewSet.trash](docs/api/apps/catalog/views.md#albumviewset-trash) | Переносит альбом в корзину. |
+| | [⚙️ AlbumViewSet.restore](docs/api/apps/catalog/views.md#albumviewset-restore) | Возвращает альбом из корзины в коллекцию. |
+| | [⚙️ ArtistViewSet.destroy](docs/api/apps/catalog/views.md#artistviewset-destroy) | Удаляет исполнителя, а его альбомы отправляет в корзину. |
+| | [⚙️ ArtistViewSet.merge](docs/api/apps/catalog/views.md#artistviewset-merge) | Сливает исполнителя с эталоном. |
+| | [⚙️ TrashView.get](docs/api/apps/catalog/views.md#trashview-get) | Отдаёт перечень корзины. |
+| | [⚙️ TrashPurgeView.post](docs/api/apps/catalog/views.md#trashpurgeview-post) | Очищает корзину от выбранного. |
 | [**`apps/core/admin.py`**](docs/api/apps/core/admin.md) | | |
-| | [📦 ServiceSettingsAdmin](docs/api/apps/core/admin.md#ServiceSettingsAdmin) | Настройки открываются сразу формой, без списка из одной строки. |
+| | [📦 ServiceSettingsAdmin](docs/api/apps/core/admin.md#servicesettingsadmin) | Настройки открываются сразу формой, без списка из одной строки. |
 | [**`apps/core/apps.py`**](docs/api/apps/core/apps.md) | | |
-| | [📦 CoreConfig](docs/api/apps/core/apps.md#CoreConfig) | Настройки сервиса и общий код приложений. |
+| | [📦 CoreConfig](docs/api/apps/core/apps.md#coreconfig) | Настройки сервиса и общий код приложений. |
 | [**`apps/core/files.py`**](docs/api/apps/core/files.md) | | |
-| | [📦 NotEnoughSpaceError](docs/api/apps/core/files.md#NotEnoughSpaceError) | На диске не хватает места для переноса. |
+| | [📦 NotEnoughSpaceError](docs/api/apps/core/files.md#notenoughspaceerror) | На диске не хватает места для переноса. |
 | | [🔧 is_service_name](docs/api/apps/core/files.md#is_service_name) | Служебный файл или папка — DSM, скрытое, Thumbs.db: такое не читается. |
 | | [🔧 move](docs/api/apps/core/files.md#move) | Переименование; копирование — только если назначение на другом томе. |
 | | [🔧 tree_size](docs/api/apps/core/files.md#tree_size) | Размер файла или всех файлов в дереве папок, в байтах. |
@@ -1202,59 +1202,59 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 replace_unsafe](docs/api/apps/core/files.md#replace_unsafe) | Заменяет запрещённые символы на `_`, остальное не трогает. |
 | | [🔧 check_free_space](docs/api/apps/core/files.md#check_free_space) | Проверяет, что на томе с `path` хватит места: нужное плюс запас в 10 %. |
 | [**`apps/core/filters.py`**](docs/api/apps/core/filters.md) | | |
-| | [📦 SearchFilter](docs/api/apps/core/filters.md#SearchFilter) | Поиск `?search=`: несколько слов должны найтись все. |
-| | [📦 OrderingFilter](docs/api/apps/core/filters.md#OrderingFilter) | Сортировка `?ordering=`. |
+| | [📦 SearchFilter](docs/api/apps/core/filters.md#searchfilter) | Поиск `?search=`: несколько слов должны найтись все. |
+| | [📦 OrderingFilter](docs/api/apps/core/filters.md#orderingfilter) | Сортировка `?ordering=`. |
 | [**`apps/core/locks.py`**](docs/api/apps/core/locks.md) | | |
 | | [🔧 cache_lock](docs/api/apps/core/locks.md#cache_lock) | Берёт блокировку по ключу на время блока. |
 | | [🔧 collection_lock](docs/api/apps/core/locks.md#collection_lock) | Блокировка «одна работа с файлами коллекции за раз». |
 | [**`apps/core/models.py`**](docs/api/apps/core/models.md) | | |
-| | [📦 TimeStampedModel](docs/api/apps/core/models.md#TimeStampedModel) | Абстрактная модель с датами создания и последнего изменения. |
-| | [📦 CaseStyle](docs/api/apps/core/models.md#CaseStyle) | Как приводить регистр в именах новых исполнителей и названиях. |
+| | [📦 TimeStampedModel](docs/api/apps/core/models.md#timestampedmodel) | Абстрактная модель с датами создания и последнего изменения. |
+| | [📦 CaseStyle](docs/api/apps/core/models.md#casestyle) | Как приводить регистр в именах новых исполнителей и названиях. |
 | | [🔧 validate_folder_template](docs/api/apps/core/models.md#validate_folder_template) | Проверяет шаблон раскладки файлов по папкам коллекции. |
-| | [📦 ServiceSettings](docs/api/apps/core/models.md#ServiceSettings) | Настройки сервиса, которые владелец меняет без перезапуска. |
-| | [⚙️ ServiceSettings.clean](docs/api/apps/core/models.md#ServiceSettings-clean) | Проверяет, что папки заданы абсолютными путями и не совпадают. |
-| | [⚙️ ServiceSettings.load](docs/api/apps/core/models.md#ServiceSettings-load) | Возвращает настройки, при первом обращении создаёт их со значениями по умолчанию. |
+| | [📦 ServiceSettings](docs/api/apps/core/models.md#servicesettings) | Настройки сервиса, которые владелец меняет без перезапуска. |
+| | [⚙️ ServiceSettings.clean](docs/api/apps/core/models.md#servicesettings-clean) | Проверяет, что папки заданы абсолютными путями и не совпадают. |
+| | [⚙️ ServiceSettings.load](docs/api/apps/core/models.md#servicesettings-load) | Возвращает настройки, при первом обращении создаёт их со значениями по умолчанию. |
 | [**`apps/core/openapi.py`**](docs/api/apps/core/openapi.md) | | |
 | | [🔧 forbidden](docs/api/apps/core/openapi.md#forbidden) | 403 без права: DRF отвечает стандартным текстом, а описание говорит, какого права нет. |
 | | [🔧 field_errors](docs/api/apps/core/openapi.md#field_errors) | Ошибки проверки: ключ — поле, значение — список сообщений. |
 | [**`apps/core/pagination.py`**](docs/api/apps/core/pagination.md) | | |
-| | [📦 PageNumberPagination](docs/api/apps/core/pagination.md#PageNumberPagination) | Постраничный вывод: 50 записей по умолчанию, клиент может попросить до 200. |
+| | [📦 PageNumberPagination](docs/api/apps/core/pagination.md#pagenumberpagination) | Постраничный вывод: 50 записей по умолчанию, клиент может попросить до 200. |
 | [**`apps/core/permissions.py`**](docs/api/apps/core/permissions.md) | | |
-| | [📦 ModelPermissions](docs/api/apps/core/permissions.md#ModelPermissions) | Права на модель вьюсета, включая чтение. |
-| | [📦 HasPermissions](docs/api/apps/core/permissions.md#HasPermissions) | Права для вью без модели: список задаётся атрибутом `required_permissions`. |
+| | [📦 ModelPermissions](docs/api/apps/core/permissions.md#modelpermissions) | Права на модель вьюсета, включая чтение. |
+| | [📦 HasPermissions](docs/api/apps/core/permissions.md#haspermissions) | Права для вью без модели: список задаётся атрибутом `required_permissions`. |
 | [**`apps/core/serializers.py`**](docs/api/apps/core/serializers.md) | | |
-| | [📦 FolderStateSerializer](docs/api/apps/core/serializers.md#FolderStateSerializer) | Есть ли папка на диске и можно ли в неё писать. |
-| | [📦 FoldersSerializer](docs/api/apps/core/serializers.md#FoldersSerializer) | Состояние всех четырёх папок. |
+| | [📦 FolderStateSerializer](docs/api/apps/core/serializers.md#folderstateserializer) | Есть ли папка на диске и можно ли в неё писать. |
+| | [📦 FoldersSerializer](docs/api/apps/core/serializers.md#foldersserializer) | Состояние всех четырёх папок. |
 | | [🔧 folder_state](docs/api/apps/core/serializers.md#folder_state) | Состояние папки: том на NAS может быть ещё не смонтирован, это не ошибка. |
-| | [📦 ServiceSettingsSerializer](docs/api/apps/core/serializers.md#ServiceSettingsSerializer) | Настройки сервиса и состояние папок на диске. |
-| | [⚙️ ServiceSettingsSerializer.get_folders](docs/api/apps/core/serializers.md#ServiceSettingsSerializer-get_folders) | Состояние каждой папки из настроек. |
+| | [📦 ServiceSettingsSerializer](docs/api/apps/core/serializers.md#servicesettingsserializer) | Настройки сервиса и состояние папок на диске. |
+| | [⚙️ ServiceSettingsSerializer.get_folders](docs/api/apps/core/serializers.md#servicesettingsserializer-get_folders) | Состояние каждой папки из настроек. |
 | [**`apps/intake/adding.py`**](docs/api/apps/intake/adding.md) | | |
-| | [📦 AddingError](docs/api/apps/intake/adding.md#AddingError) | Добавить альбом нельзя; сообщение — для человека. |
+| | [📦 AddingError](docs/api/apps/intake/adding.md#addingerror) | Добавить альбом нельзя; сообщение — для человека. |
 | | [🔧 add_candidate](docs/api/apps/intake/adding.md#add_candidate) | Добавляет принятого кандидата в коллекцию или откатывает всё, если не вышло. |
 | [**`apps/intake/analysis.py`**](docs/api/apps/intake/analysis.md) | | |
 | | [🔧 run_analysis](docs/api/apps/intake/analysis.md#run_analysis) | Разбирает кандидата, если он ждёт разбора, и пишет итог в журнал. |
 | | [🔧 reset_stuck](docs/api/apps/intake/analysis.md#reset_stuck) | Возвращает в очередь кандидатов, чей разбор оборвался вместе с воркером. |
 | [**`apps/intake/apps.py`**](docs/api/apps/intake/apps.md) | | |
-| | [📦 IntakeConfig](docs/api/apps/intake/apps.md#IntakeConfig) | Сканирование Incoming, разбор кандидатов и добавление альбомов в коллекцию. |
+| | [📦 IntakeConfig](docs/api/apps/intake/apps.md#intakeconfig) | Сканирование Incoming, разбор кандидатов и добавление альбомов в коллекцию. |
 | [**`apps/intake/artists.py`**](docs/api/apps/intake/artists.md) | | |
-| | [📦 DictionaryMatch](docs/api/apps/intake/artists.md#DictionaryMatch) | Что нашлось в словаре по ключу имени. |
-| | [📦 SimilarArtist](docs/api/apps/intake/artists.md#SimilarArtist) | Исполнитель из словаря, похожий на имя кандидата. |
+| | [📦 DictionaryMatch](docs/api/apps/intake/artists.md#dictionarymatch) | Что нашлось в словаре по ключу имени. |
+| | [📦 SimilarArtist](docs/api/apps/intake/artists.md#similarartist) | Исполнитель из словаря, похожий на имя кандидата. |
 | | [🔧 find_in_dictionary](docs/api/apps/intake/artists.md#find_in_dictionary) | Ищет эталон исполнителя по ключу имени среди эталонов и псевдонимов. |
 | | [🔧 find_similar_artists](docs/api/apps/intake/artists.md#find_similar_artists) | Исполнители словаря, похожие на имя: тот же ключ или близкое написание. |
 | | [🔧 style_artist](docs/api/apps/intake/artists.md#style_artist) | Приводит имя нового исполнителя к стилю регистра из настроек. |
 | | [🔧 style_title](docs/api/apps/intake/artists.md#style_title) | Приводит название альбома или трека к стилю — только явно испорченное. |
 | [**`apps/intake/chosen.py`**](docs/api/apps/intake/chosen.md) | | |
-| | [📦 ChosenTrack](docs/api/apps/intake/chosen.md#ChosenTrack) | Трек кандидата с итоговыми значениями полей. |
-| | [📦 ChosenAlbum](docs/api/apps/intake/chosen.md#ChosenAlbum) | Альбом кандидата с итоговыми значениями полей. |
-| | [⚙️ ChosenAlbum.has_names](docs/api/apps/intake/chosen.md#ChosenAlbum-has_names) | Есть исполнитель, название альбома и название каждого трека. |
+| | [📦 ChosenTrack](docs/api/apps/intake/chosen.md#chosentrack) | Трек кандидата с итоговыми значениями полей. |
+| | [📦 ChosenAlbum](docs/api/apps/intake/chosen.md#chosenalbum) | Альбом кандидата с итоговыми значениями полей. |
+| | [⚙️ ChosenAlbum.has_names](docs/api/apps/intake/chosen.md#chosenalbum-has_names) | Есть исполнитель, название альбома и название каждого трека. |
 | | [🔧 chosen_album](docs/api/apps/intake/chosen.md#chosen_album) | Собирает итоговые значения кандидата. |
 | | [🔧 file_value](docs/api/apps/intake/chosen.md#file_value) | Значение поля «как в файле»: первое непустое среди вариантов этого поля. |
 | [**`apps/intake/collection.py`**](docs/api/apps/intake/collection.md) | | |
-| | [📦 CollectionAlbum](docs/api/apps/intake/collection.md#CollectionAlbum) | Альбом коллекции, похожий на кандидата. |
+| | [📦 CollectionAlbum](docs/api/apps/intake/collection.md#collectionalbum) | Альбом коллекции, похожий на кандидата. |
 | | [🔧 collection_albums](docs/api/apps/intake/collection.md#collection_albums) | Альбомы коллекции, похожие на кандидата, — по отмеченным исполнителю и альбому. |
 | | [🔧 albums_like](docs/api/apps/intake/collection.md#albums_like) | Альбомы коллекции этого исполнителя с похожим названием. |
 | [**`apps/intake/covers.py`**](docs/api/apps/intake/covers.md) | | |
-| | [📦 CoverError](docs/api/apps/intake/covers.md#CoverError) | Обложку не удалось получить или обработать; сообщение — для человека. |
+| | [📦 CoverError](docs/api/apps/intake/covers.md#covererror) | Обложку не удалось получить или обработать; сообщение — для человека. |
 | | [🔧 find_folder_covers](docs/api/apps/intake/covers.md#find_folder_covers) | Картинки в папках альбома, в том числе в подпапках со сканами. |
 | | [🔧 find_embedded_covers](docs/api/apps/intake/covers.md#find_embedded_covers) | Картинки в тегах треков; одинаковые, как у всех треков альбома, — один вариант. |
 | | [🔧 archive_cover](docs/api/apps/intake/covers.md#archive_cover) | Вариант из Cover Art Archive; кандидата и отметку ему ставит тот, кто сохраняет. |
@@ -1264,45 +1264,45 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 cover_jpeg](docs/api/apps/intake/covers.md#cover_jpeg) | JPEG выбранной обложки: JPEG остаётся как есть, остальное перекодируется. |
 | | [🔧 embedded_copy](docs/api/apps/intake/covers.md#embedded_copy) | Копия обложки для записи в теги треков: JPEG не больше 1000 px по длинной стороне. |
 | [**`apps/intake/filters.py`**](docs/api/apps/intake/filters.md) | | |
-| | [📦 CandidateFilter](docs/api/apps/intake/filters.md#CandidateFilter) | Фильтры очереди: статус, верхняя папка, похожий альбом, кто и когда взял. |
-| | [⚙️ CandidateFilter.filter_has_duplicate](docs/api/apps/intake/filters.md#CandidateFilter-filter_has_duplicate) | Кандидаты, у которых нашёлся (или не нашёлся) похожий альбом. |
+| | [📦 CandidateFilter](docs/api/apps/intake/filters.md#candidatefilter) | Фильтры очереди: статус, верхняя папка, похожий альбом, кто и когда взял. |
+| | [⚙️ CandidateFilter.filter_has_duplicate](docs/api/apps/intake/filters.md#candidatefilter-filter_has_duplicate) | Кандидаты, у которых нашёлся (или не нашёлся) похожий альбом. |
 | [**`apps/intake/images.py`**](docs/api/apps/intake/images.md) | | |
-| | [📦 ImageError](docs/api/apps/intake/images.md#ImageError) | CUE образа пропал или не сходится с кандидатом; сообщение — для человека. |
-| | [📦 ImagePart](docs/api/apps/intake/images.md#ImagePart) | Кусок образа, из которого получается трек кандидата. |
+| | [📦 ImageError](docs/api/apps/intake/images.md#imageerror) | CUE образа пропал или не сходится с кандидатом; сообщение — для человека. |
+| | [📦 ImagePart](docs/api/apps/intake/images.md#imagepart) | Кусок образа, из которого получается трек кандидата. |
 | | [🔧 image_cuts](docs/api/apps/intake/images.md#image_cuts) | Находит для треков образов их границы в CUE. |
 | [**`apps/intake/incoming.py`**](docs/api/apps/intake/incoming.md) | | |
-| | [📦 FileStat](docs/api/apps/intake/incoming.md#FileStat) | Файл в Incoming: путь относительно Incoming и то, что входит в отпечаток. |
-| | [📦 AlbumFolder](docs/api/apps/intake/incoming.md#AlbumFolder) | Найденная папка альбома — будущий кандидат. |
-| | [⚙️ AlbumFolder.source](docs/api/apps/intake/incoming.md#AlbumFolder-source) | Верхняя папка в Incoming — по ней группируются альбомы одной дискографии. |
-| | [⚙️ AlbumFolder.fingerprint](docs/api/apps/intake/incoming.md#AlbumFolder-fingerprint) | Хеш списка файлов с размерами и временем изменения. |
-| | [⚙️ AlbumFolder.changed_at](docs/api/apps/intake/incoming.md#AlbumFolder-changed_at) | Когда в альбоме последний раз что-то менялось (время Unix). |
-| | [📦 WalkProblem](docs/api/apps/intake/incoming.md#WalkProblem) | Папка или файл, которые не удалось прочитать. |
+| | [📦 FileStat](docs/api/apps/intake/incoming.md#filestat) | Файл в Incoming: путь относительно Incoming и то, что входит в отпечаток. |
+| | [📦 AlbumFolder](docs/api/apps/intake/incoming.md#albumfolder) | Найденная папка альбома — будущий кандидат. |
+| | [⚙️ AlbumFolder.source](docs/api/apps/intake/incoming.md#albumfolder-source) | Верхняя папка в Incoming — по ней группируются альбомы одной дискографии. |
+| | [⚙️ AlbumFolder.fingerprint](docs/api/apps/intake/incoming.md#albumfolder-fingerprint) | Хеш списка файлов с размерами и временем изменения. |
+| | [⚙️ AlbumFolder.changed_at](docs/api/apps/intake/incoming.md#albumfolder-changed_at) | Когда в альбоме последний раз что-то менялось (время Unix). |
+| | [📦 WalkProblem](docs/api/apps/intake/incoming.md#walkproblem) | Папка или файл, которые не удалось прочитать. |
 | | [🔧 walk](docs/api/apps/intake/incoming.md#walk) | Находит в Incoming папки альбомов. |
 | | [🔧 find_album](docs/api/apps/intake/incoming.md#find_album) | Находит заново одну папку альбома — для разбора кандидата. |
 | [**`apps/intake/issues.py`**](docs/api/apps/intake/issues.md) | | |
-| | [📦 IssueLevel](docs/api/apps/intake/issues.md#IssueLevel) | Ошибка не даёт разобрать кандидата, предупреждение — нет. |
-| | [📦 IssueCode](docs/api/apps/intake/issues.md#IssueCode) | Коды ошибок и предупреждений разбора. |
-| | [📦 Issue](docs/api/apps/intake/issues.md#Issue) | Одна ошибка или предупреждение разбора. |
+| | [📦 IssueLevel](docs/api/apps/intake/issues.md#issuelevel) | Ошибка не даёт разобрать кандидата, предупреждение — нет. |
+| | [📦 IssueCode](docs/api/apps/intake/issues.md#issuecode) | Коды ошибок и предупреждений разбора. |
+| | [📦 Issue](docs/api/apps/intake/issues.md#issue) | Одна ошибка или предупреждение разбора. |
 | | [🔧 error](docs/api/apps/intake/issues.md#error) | Ошибка: кандидат не разбирается, пока её не устранят. |
 | | [🔧 warning](docs/api/apps/intake/issues.md#warning) | Предупреждение: разбор продолжается, но принимающему стоит посмотреть. |
 | | [🔧 has_errors](docs/api/apps/intake/issues.md#has_errors) | Есть ли среди записей хоть одна ошибка. |
 | [**`apps/intake/models.py`**](docs/api/apps/intake/models.md) | | |
-| | [📦 CandidateStatus](docs/api/apps/intake/models.md#CandidateStatus) | Этапы, через которые проходит кандидат. |
+| | [📦 CandidateStatus](docs/api/apps/intake/models.md#candidatestatus) | Этапы, через которые проходит кандидат. |
 | | [🔧 as_is_key](docs/api/apps/intake/models.md#as_is_key) | Ключ поля «как в файле»: поле альбома — «album», трека — «track_title@1-03». |
 | | [🔧 parse_as_is_key](docs/api/apps/intake/models.md#parse_as_is_key) | Обратно к полю и позиции трека (диск, номер); у поля альбома позиции нет. |
-| | [📦 DuplicateDecision](docs/api/apps/intake/models.md#DuplicateDecision) | Что делать, если такой альбом уже есть в коллекции или в очереди. |
-| | [📦 Candidate](docs/api/apps/intake/models.md#Candidate) | Папка в Incoming, которая ждёт решения: принять в коллекцию или отклонить. |
-| | [📦 CandidateTrack](docs/api/apps/intake/models.md#CandidateTrack) | Трек кандидата. У образа с CUE несколько треков ссылаются на один файл. |
-| | [📦 CoverSource](docs/api/apps/intake/models.md#CoverSource) | Откуда взят вариант обложки. |
-| | [📦 CandidateCover](docs/api/apps/intake/models.md#CandidateCover) | Вариант обложки альбома, который нашёл разбор. Отмечен из них не больше одного. |
-| | [⚙️ CandidateCover.key](docs/api/apps/intake/models.md#CandidateCover-key) | Как вариант записывается в `Candidate.cover_choice`: «folder:cover.jpg». |
-| | [📦 ProposalField](docs/api/apps/intake/models.md#ProposalField) | Поля, по которым разбор предлагает значения. |
-| | [📦 ProposalSource](docs/api/apps/intake/models.md#ProposalSource) | Откуда взято предложенное значение. |
-| | [📦 Proposal](docs/api/apps/intake/models.md#Proposal) | Вариант значения поля от одного источника. |
+| | [📦 DuplicateDecision](docs/api/apps/intake/models.md#duplicatedecision) | Что делать, если такой альбом уже есть в коллекции или в очереди. |
+| | [📦 Candidate](docs/api/apps/intake/models.md#candidate) | Папка в Incoming, которая ждёт решения: принять в коллекцию или отклонить. |
+| | [📦 CandidateTrack](docs/api/apps/intake/models.md#candidatetrack) | Трек кандидата. У образа с CUE несколько треков ссылаются на один файл. |
+| | [📦 CoverSource](docs/api/apps/intake/models.md#coversource) | Откуда взят вариант обложки. |
+| | [📦 CandidateCover](docs/api/apps/intake/models.md#candidatecover) | Вариант обложки альбома, который нашёл разбор. Отмечен из них не больше одного. |
+| | [⚙️ CandidateCover.key](docs/api/apps/intake/models.md#candidatecover-key) | Как вариант записывается в `Candidate.cover_choice`: «folder:cover.jpg». |
+| | [📦 ProposalField](docs/api/apps/intake/models.md#proposalfield) | Поля, по которым разбор предлагает значения. |
+| | [📦 ProposalSource](docs/api/apps/intake/models.md#proposalsource) | Откуда взято предложенное значение. |
+| | [📦 Proposal](docs/api/apps/intake/models.md#proposal) | Вариант значения поля от одного источника. |
 | [**`apps/intake/releases.py`**](docs/api/apps/intake/releases.md) | | |
-| | [📦 Marking](docs/api/apps/intake/releases.md#Marking) | Какое издание отмечено и почему. |
-| | [📦 Lookup](docs/api/apps/intake/releases.md#Lookup) | Что нашлось в MusicBrainz для кандидата. |
-| | [⚙️ Lookup.exact](docs/api/apps/intake/releases.md#Lookup-exact) | Издание найдено по номеру или выбрано человеком: его поля издания можно отмечать. |
+| | [📦 Marking](docs/api/apps/intake/releases.md#marking) | Какое издание отмечено и почему. |
+| | [📦 Lookup](docs/api/apps/intake/releases.md#lookup) | Что нашлось в MusicBrainz для кандидата. |
+| | [⚙️ Lookup.exact](docs/api/apps/intake/releases.md#lookup-exact) | Издание найдено по номеру или выбрано человеком: его поля издания можно отмечать. |
 | | [🔧 look_up](docs/api/apps/intake/releases.md#look_up) | Ищет издания альбома, отмечает подходящее и получает его подробности. |
 | | [🔧 look_up_chosen](docs/api/apps/intake/releases.md#look_up_chosen) | Как `look_up`, но издание уже выбрал человек — оно и остаётся отмеченным. |
 | | [🔧 mark_release](docs/api/apps/intake/releases.md#mark_release) | Отмечает издание по каталожному номеру или по числу треков. |
@@ -1314,64 +1314,64 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 release_of](docs/api/apps/intake/releases.md#release_of) | Издание как вариант для выбора — по его подробностям, без поиска. |
 | | [🔧 search_title](docs/api/apps/intake/releases.md#search_title) | Название для поиска — без хвостов в скобках: «Risk (1999 Toshiba, Japan)» → «Risk». |
 | [**`apps/intake/scanner.py`**](docs/api/apps/intake/scanner.md) | | |
-| | [📦 Outcome](docs/api/apps/intake/scanner.md#Outcome) | Что произошло с папкой альбома при сканировании. |
-| | [📦 ScanSummary](docs/api/apps/intake/scanner.md#ScanSummary) | Итоги сканирования — для журнала и ответа API. |
-| | [⚙️ ScanSummary.count](docs/api/apps/intake/scanner.md#ScanSummary-count) | Учитывает одну папку. |
-| | [⚙️ ScanSummary.message](docs/api/apps/intake/scanner.md#ScanSummary-message) | Итоги одной строкой для журнала. |
+| | [📦 Outcome](docs/api/apps/intake/scanner.md#outcome) | Что произошло с папкой альбома при сканировании. |
+| | [📦 ScanSummary](docs/api/apps/intake/scanner.md#scansummary) | Итоги сканирования — для журнала и ответа API. |
+| | [⚙️ ScanSummary.count](docs/api/apps/intake/scanner.md#scansummary-count) | Учитывает одну папку. |
+| | [⚙️ ScanSummary.message](docs/api/apps/intake/scanner.md#scansummary-message) | Итоги одной строкой для журнала. |
 | | [🔧 scan](docs/api/apps/intake/scanner.md#scan) | Обходит Incoming и приводит кандидатов в соответствие с папками. |
 | [**`apps/intake/selection.py`**](docs/api/apps/intake/selection.md) | | |
-| | [📦 FieldChoice](docs/api/apps/intake/selection.md#FieldChoice) | Выбор по одному полю альбома или трека. |
-| | [📦 ArtistChoice](docs/api/apps/intake/selection.md#ArtistChoice) | Исполнитель: существующий эталон или новое имя; пусто — не выбран. |
-| | [📦 CoverChoice](docs/api/apps/intake/selection.md#CoverChoice) | Обложка: один из вариантов кандидата; пусто — без обложки. |
-| | [📦 DuplicateChoice](docs/api/apps/intake/selection.md#DuplicateChoice) | Решение по похожему альбому коллекции; пустое решение — не выбрано. |
-| | [📦 Selection](docs/api/apps/intake/selection.md#Selection) | Набор выбора. None у исполнителя, обложки и решения — «не менять». |
-| | [📦 Change](docs/api/apps/intake/selection.md#Change) | Одно изменение — одна запись журнала. |
+| | [📦 FieldChoice](docs/api/apps/intake/selection.md#fieldchoice) | Выбор по одному полю альбома или трека. |
+| | [📦 ArtistChoice](docs/api/apps/intake/selection.md#artistchoice) | Исполнитель: существующий эталон или новое имя; пусто — не выбран. |
+| | [📦 CoverChoice](docs/api/apps/intake/selection.md#coverchoice) | Обложка: один из вариантов кандидата; пусто — без обложки. |
+| | [📦 DuplicateChoice](docs/api/apps/intake/selection.md#duplicatechoice) | Решение по похожему альбому коллекции; пустое решение — не выбрано. |
+| | [📦 Selection](docs/api/apps/intake/selection.md#selection) | Набор выбора. None у исполнителя, обложки и решения — «не менять». |
+| | [📦 Change](docs/api/apps/intake/selection.md#change) | Одно изменение — одна запись журнала. |
 | | [🔧 save_selection](docs/api/apps/intake/selection.md#save_selection) | Сохраняет набор выбора и пишет в журнал каждое изменение. |
 | | [🔧 duplicate_problem](docs/api/apps/intake/selection.md#duplicate_problem) | Почему решение по похожему альбому нельзя выполнить; None — можно. |
 | | [🔧 edition_after](docs/api/apps/intake/selection.md#edition_after) | Каким будет издание кандидата после сохранения набора. |
 | [**`apps/intake/serializers.py`**](docs/api/apps/intake/serializers.md) | | |
-| | [📦 ScanSummarySerializer](docs/api/apps/intake/serializers.md#ScanSummarySerializer) | Итоги одного сканирования. |
-| | [📦 ScanStateSerializer](docs/api/apps/intake/serializers.md#ScanStateSerializer) | Состояние сканирования Incoming. |
-| | [📦 IssueSerializer](docs/api/apps/intake/serializers.md#IssueSerializer) | Ошибка или предупреждение разбора. |
-| | [📦 UserRefSerializer](docs/api/apps/intake/serializers.md#UserRefSerializer) | Пользователь: ID и логин. |
-| | [📦 ArtistRefSerializer](docs/api/apps/intake/serializers.md#ArtistRefSerializer) | Исполнитель словаря: ID, имя и уточнение для одноимённых. |
-| | [📦 ReturnSerializer](docs/api/apps/intake/serializers.md#ReturnSerializer) | Возврат кандидата в очередь. |
-| | [📦 RejectSerializer](docs/api/apps/intake/serializers.md#RejectSerializer) | Отклонение кандидата. |
-| | [📦 ReleaseChoiceSerializer](docs/api/apps/intake/serializers.md#ReleaseChoiceSerializer) | Выбор издания MusicBrainz. |
-| | [📦 MusicBrainzSearchSerializer](docs/api/apps/intake/serializers.md#MusicBrainzSearchSerializer) | Свой запрос к MusicBrainz, когда разбор не нашёл нужное издание. |
-| | [⚙️ MusicBrainzSearchSerializer.validate](docs/api/apps/intake/serializers.md#MusicBrainzSearchSerializer-validate) | Без альбома и каталожного номера искать нечего: по одному исполнителю — сотни. |
-| | [📦 FieldChoiceSerializer](docs/api/apps/intake/serializers.md#FieldChoiceSerializer) | Выбор по одному полю: вариант, своё значение или «как в файле». |
-| | [⚙️ FieldChoiceSerializer.validate](docs/api/apps/intake/serializers.md#FieldChoiceSerializer-validate) | Ровно один способ выбора; трек — только у полей трека; своё значение корректно. |
-| | [📦 ArtistChoiceSerializer](docs/api/apps/intake/serializers.md#ArtistChoiceSerializer) | Исполнитель альбома: существующий эталон или новый. |
-| | [⚙️ ArtistChoiceSerializer.validate](docs/api/apps/intake/serializers.md#ArtistChoiceSerializer-validate) | Либо существующий исполнитель, либо новое имя. |
-| | [📦 DuplicateChoiceSerializer](docs/api/apps/intake/serializers.md#DuplicateChoiceSerializer) | Решение по альбому, который уже есть в коллекции. |
-| | [⚙️ DuplicateChoiceSerializer.validate](docs/api/apps/intake/serializers.md#DuplicateChoiceSerializer-validate) | Для всех решений, кроме отклонения, нужен альбом. |
-| | [📦 SelectionSerializer](docs/api/apps/intake/serializers.md#SelectionSerializer) | Набор выбора принимающего. Чего в наборе нет, то остаётся как было. |
-| | [⚙️ SelectionSerializer.validate_fields](docs/api/apps/intake/serializers.md#SelectionSerializer-validate_fields) | Треки и варианты должны принадлежать этому кандидату и этому полю. |
-| | [⚙️ SelectionSerializer.validate_artist](docs/api/apps/intake/serializers.md#SelectionSerializer-validate_artist) | Существующий — активный эталон; новый — не путается с одноимёнными. |
-| | [⚙️ SelectionSerializer.validate_cover](docs/api/apps/intake/serializers.md#SelectionSerializer-validate_cover) | Обложка — один из вариантов этого кандидата. |
-| | [⚙️ SelectionSerializer.validate_duplicate](docs/api/apps/intake/serializers.md#SelectionSerializer-validate_duplicate) | Альбом решения — из коллекции, не из корзины. |
-| | [⚙️ SelectionSerializer.validate](docs/api/apps/intake/serializers.md#SelectionSerializer-validate) | «Рядом» и «дополнить» не должны столкнуться с тем, что уже лежит в коллекции. |
-| | [⚙️ SelectionSerializer.selection](docs/api/apps/intake/serializers.md#SelectionSerializer-selection) | Проверенный набор для сохранения. |
-| | [📦 CandidateSerializer](docs/api/apps/intake/serializers.md#CandidateSerializer) | Кандидат в очереди Входящих. |
-| | [⚙️ CandidateSerializer.get_error_count](docs/api/apps/intake/serializers.md#CandidateSerializer-get_error_count) | Сколько ошибок разбора. |
-| | [⚙️ CandidateSerializer.get_warning_count](docs/api/apps/intake/serializers.md#CandidateSerializer-get_warning_count) | Сколько предупреждений разбора. |
-| | [📦 ProposalSerializer](docs/api/apps/intake/serializers.md#ProposalSerializer) | Вариант значения поля от одного источника. |
-| | [📦 CandidateTrackSerializer](docs/api/apps/intake/serializers.md#CandidateTrackSerializer) | Трек кандидата с вариантами его полей. |
-| | [📦 ReleaseVariantSerializer](docs/api/apps/intake/serializers.md#ReleaseVariantSerializer) | Издание альбома из MusicBrainz — вариант для выбора. |
-| | [📦 SimilarArtistSerializer](docs/api/apps/intake/serializers.md#SimilarArtistSerializer) | Исполнитель словаря, похожий на исполнителя кандидата. |
-| | [📦 CollectionAlbumSerializer](docs/api/apps/intake/serializers.md#CollectionAlbumSerializer) | Альбом коллекции, похожий на кандидата: другое издание или тот же альбом. |
-| | [📦 CandidateCoverSerializer](docs/api/apps/intake/serializers.md#CandidateCoverSerializer) | Вариант обложки альбома. |
-| | [⚙️ CandidateCoverSerializer.get_preview_url](docs/api/apps/intake/serializers.md#CandidateCoverSerializer-get_preview_url) | Адрес картинки для показа. |
-| | [📦 CandidateDetailSerializer](docs/api/apps/intake/serializers.md#CandidateDetailSerializer) | Карточка кандидата: всё, что нужно принимающему для решения. |
-| | [⚙️ CandidateDetailSerializer.get_proposals](docs/api/apps/intake/serializers.md#CandidateDetailSerializer-get_proposals) | Варианты полей альбома; варианты полей трека — внутри треков. |
-| | [⚙️ CandidateDetailSerializer.get_similar_artists](docs/api/apps/intake/serializers.md#CandidateDetailSerializer-get_similar_artists) | Исполнители словаря, похожие на отмеченного исполнителя кандидата. |
-| | [⚙️ CandidateDetailSerializer.get_collection_albums](docs/api/apps/intake/serializers.md#CandidateDetailSerializer-get_collection_albums) | Альбомы этого исполнителя в коллекции: все издания и качества. |
-| | [⚙️ CandidateDetailSerializer.get_target_path](docs/api/apps/intake/serializers.md#CandidateDetailSerializer-get_target_path) | Папка альбома в коллекции; только у открытого кандидата, пока её можно построить. |
+| | [📦 ScanSummarySerializer](docs/api/apps/intake/serializers.md#scansummaryserializer) | Итоги одного сканирования. |
+| | [📦 ScanStateSerializer](docs/api/apps/intake/serializers.md#scanstateserializer) | Состояние сканирования Incoming. |
+| | [📦 IssueSerializer](docs/api/apps/intake/serializers.md#issueserializer) | Ошибка или предупреждение разбора. |
+| | [📦 UserRefSerializer](docs/api/apps/intake/serializers.md#userrefserializer) | Пользователь: ID и логин. |
+| | [📦 ArtistRefSerializer](docs/api/apps/intake/serializers.md#artistrefserializer) | Исполнитель словаря: ID, имя и уточнение для одноимённых. |
+| | [📦 ReturnSerializer](docs/api/apps/intake/serializers.md#returnserializer) | Возврат кандидата в очередь. |
+| | [📦 RejectSerializer](docs/api/apps/intake/serializers.md#rejectserializer) | Отклонение кандидата. |
+| | [📦 ReleaseChoiceSerializer](docs/api/apps/intake/serializers.md#releasechoiceserializer) | Выбор издания MusicBrainz. |
+| | [📦 MusicBrainzSearchSerializer](docs/api/apps/intake/serializers.md#musicbrainzsearchserializer) | Свой запрос к MusicBrainz, когда разбор не нашёл нужное издание. |
+| | [⚙️ MusicBrainzSearchSerializer.validate](docs/api/apps/intake/serializers.md#musicbrainzsearchserializer-validate) | Без альбома и каталожного номера искать нечего: по одному исполнителю — сотни. |
+| | [📦 FieldChoiceSerializer](docs/api/apps/intake/serializers.md#fieldchoiceserializer) | Выбор по одному полю: вариант, своё значение или «как в файле». |
+| | [⚙️ FieldChoiceSerializer.validate](docs/api/apps/intake/serializers.md#fieldchoiceserializer-validate) | Ровно один способ выбора; трек — только у полей трека; своё значение корректно. |
+| | [📦 ArtistChoiceSerializer](docs/api/apps/intake/serializers.md#artistchoiceserializer) | Исполнитель альбома: существующий эталон или новый. |
+| | [⚙️ ArtistChoiceSerializer.validate](docs/api/apps/intake/serializers.md#artistchoiceserializer-validate) | Либо существующий исполнитель, либо новое имя. |
+| | [📦 DuplicateChoiceSerializer](docs/api/apps/intake/serializers.md#duplicatechoiceserializer) | Решение по альбому, который уже есть в коллекции. |
+| | [⚙️ DuplicateChoiceSerializer.validate](docs/api/apps/intake/serializers.md#duplicatechoiceserializer-validate) | Для всех решений, кроме отклонения, нужен альбом. |
+| | [📦 SelectionSerializer](docs/api/apps/intake/serializers.md#selectionserializer) | Набор выбора принимающего. Чего в наборе нет, то остаётся как было. |
+| | [⚙️ SelectionSerializer.validate_fields](docs/api/apps/intake/serializers.md#selectionserializer-validate_fields) | Треки и варианты должны принадлежать этому кандидату и этому полю. |
+| | [⚙️ SelectionSerializer.validate_artist](docs/api/apps/intake/serializers.md#selectionserializer-validate_artist) | Существующий — активный эталон; новый — не путается с одноимёнными. |
+| | [⚙️ SelectionSerializer.validate_cover](docs/api/apps/intake/serializers.md#selectionserializer-validate_cover) | Обложка — один из вариантов этого кандидата. |
+| | [⚙️ SelectionSerializer.validate_duplicate](docs/api/apps/intake/serializers.md#selectionserializer-validate_duplicate) | Альбом решения — из коллекции, не из корзины. |
+| | [⚙️ SelectionSerializer.validate](docs/api/apps/intake/serializers.md#selectionserializer-validate) | «Рядом» и «дополнить» не должны столкнуться с тем, что уже лежит в коллекции. |
+| | [⚙️ SelectionSerializer.selection](docs/api/apps/intake/serializers.md#selectionserializer-selection) | Проверенный набор для сохранения. |
+| | [📦 CandidateSerializer](docs/api/apps/intake/serializers.md#candidateserializer) | Кандидат в очереди Входящих. |
+| | [⚙️ CandidateSerializer.get_error_count](docs/api/apps/intake/serializers.md#candidateserializer-get_error_count) | Сколько ошибок разбора. |
+| | [⚙️ CandidateSerializer.get_warning_count](docs/api/apps/intake/serializers.md#candidateserializer-get_warning_count) | Сколько предупреждений разбора. |
+| | [📦 ProposalSerializer](docs/api/apps/intake/serializers.md#proposalserializer) | Вариант значения поля от одного источника. |
+| | [📦 CandidateTrackSerializer](docs/api/apps/intake/serializers.md#candidatetrackserializer) | Трек кандидата с вариантами его полей. |
+| | [📦 ReleaseVariantSerializer](docs/api/apps/intake/serializers.md#releasevariantserializer) | Издание альбома из MusicBrainz — вариант для выбора. |
+| | [📦 SimilarArtistSerializer](docs/api/apps/intake/serializers.md#similarartistserializer) | Исполнитель словаря, похожий на исполнителя кандидата. |
+| | [📦 CollectionAlbumSerializer](docs/api/apps/intake/serializers.md#collectionalbumserializer) | Альбом коллекции, похожий на кандидата: другое издание или тот же альбом. |
+| | [📦 CandidateCoverSerializer](docs/api/apps/intake/serializers.md#candidatecoverserializer) | Вариант обложки альбома. |
+| | [⚙️ CandidateCoverSerializer.get_preview_url](docs/api/apps/intake/serializers.md#candidatecoverserializer-get_preview_url) | Адрес картинки для показа. |
+| | [📦 CandidateDetailSerializer](docs/api/apps/intake/serializers.md#candidatedetailserializer) | Карточка кандидата: всё, что нужно принимающему для решения. |
+| | [⚙️ CandidateDetailSerializer.get_proposals](docs/api/apps/intake/serializers.md#candidatedetailserializer-get_proposals) | Варианты полей альбома; варианты полей трека — внутри треков. |
+| | [⚙️ CandidateDetailSerializer.get_similar_artists](docs/api/apps/intake/serializers.md#candidatedetailserializer-get_similar_artists) | Исполнители словаря, похожие на отмеченного исполнителя кандидата. |
+| | [⚙️ CandidateDetailSerializer.get_collection_albums](docs/api/apps/intake/serializers.md#candidatedetailserializer-get_collection_albums) | Альбомы этого исполнителя в коллекции: все издания и качества. |
+| | [⚙️ CandidateDetailSerializer.get_target_path](docs/api/apps/intake/serializers.md#candidatedetailserializer-get_target_path) | Папка альбома в коллекции; только у открытого кандидата, пока её можно построить. |
 | [**`apps/intake/tagging.py`**](docs/api/apps/intake/tagging.md) | | |
 | | [🔧 track_tags](docs/api/apps/intake/tagging.md#track_tags) | Собирает теги каждого трека кандидата. |
 | [**`apps/intake/target.py`**](docs/api/apps/intake/target.md) | | |
-| | [📦 Target](docs/api/apps/intake/target.md#Target) | Куда ляжет кандидат. |
+| | [📦 Target](docs/api/apps/intake/target.md#target) | Куда ляжет кандидат. |
 | | [🔧 image_problem](docs/api/apps/intake/target.md#image_problem) | Почему образ с CUE нельзя нарезать; None — образов нет или они нарезаются. |
 | | [🔧 candidate_target](docs/api/apps/intake/target.md#candidate_target) | Строит раскладку кандидата и проверяет, свободно ли место. |
 | | [🔧 expected_quality](docs/api/apps/intake/target.md#expected_quality) | Качество альбома, каким оно будет в коллекции: образ с CUE после нарезки — FLAC. |
@@ -1390,24 +1390,24 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 move_to_trash](docs/api/apps/intake/trash.md#move_to_trash) | Переносит файлы кандидата из Incoming в `Trash/rejected/`. |
 | | [🔧 move_album_to_trash](docs/api/apps/intake/trash.md#move_album_to_trash) | Переносит папку альбома из коллекции в `Trash/collection/`. |
 | [**`apps/intake/views.py`**](docs/api/apps/intake/views.md) | | |
-| | [⚙️ ScanView.required_permissions](docs/api/apps/intake/views.md#ScanView-required_permissions) | Смотреть состояние может любой, кто видит Входящие, запускать — Пополнение. |
-| | [⚙️ ScanView.get](docs/api/apps/intake/views.md#ScanView-get) | Отдаёт состояние сканирования. |
-| | [⚙️ ScanView.post](docs/api/apps/intake/views.md#ScanView-post) | Ставит сканирование в очередь, если оно ещё не идёт. |
-| | [⚙️ CandidateViewSet.take](docs/api/apps/intake/views.md#CandidateViewSet-take) | Берёт кандидата в работу. |
-| | [⚙️ CandidateViewSet.return_](docs/api/apps/intake/views.md#CandidateViewSet-return_) | Возвращает кандидата в очередь. |
-| | [⚙️ CandidateViewSet.selection](docs/api/apps/intake/views.md#CandidateViewSet-selection) | Сохраняет набор выбора. |
-| | [⚙️ CandidateViewSet.musicbrainz_release](docs/api/apps/intake/views.md#CandidateViewSet-musicbrainz_release) | Выбирает издание MusicBrainz. |
-| | [⚙️ CandidateViewSet.musicbrainz_search](docs/api/apps/intake/views.md#CandidateViewSet-musicbrainz_search) | Ищет издания в MusicBrainz по запросу принимающего. |
-| | [⚙️ CandidateViewSet.reparse](docs/api/apps/intake/views.md#CandidateViewSet-reparse) | Отправляет кандидата на повторный разбор. |
-| | [⚙️ CandidateViewSet.reject](docs/api/apps/intake/views.md#CandidateViewSet-reject) | Отклоняет кандидата. |
-| | [⚙️ CandidateViewSet.accept](docs/api/apps/intake/views.md#CandidateViewSet-accept) | Сохраняет итоговый набор и подтверждает кандидата. |
-| | [⚙️ CandidateViewSet.history](docs/api/apps/intake/views.md#CandidateViewSet-history) | Отдаёт записи журнала по кандидату. |
-| | [⚙️ CandidateViewSet.cover](docs/api/apps/intake/views.md#CandidateViewSet-cover) | Отдаёт картинку варианта обложки. |
+| | [⚙️ ScanView.required_permissions](docs/api/apps/intake/views.md#scanview-required_permissions) | Смотреть состояние может любой, кто видит Входящие, запускать — Пополнение. |
+| | [⚙️ ScanView.get](docs/api/apps/intake/views.md#scanview-get) | Отдаёт состояние сканирования. |
+| | [⚙️ ScanView.post](docs/api/apps/intake/views.md#scanview-post) | Ставит сканирование в очередь, если оно ещё не идёт. |
+| | [⚙️ CandidateViewSet.take](docs/api/apps/intake/views.md#candidateviewset-take) | Берёт кандидата в работу. |
+| | [⚙️ CandidateViewSet.return_](docs/api/apps/intake/views.md#candidateviewset-return_) | Возвращает кандидата в очередь. |
+| | [⚙️ CandidateViewSet.selection](docs/api/apps/intake/views.md#candidateviewset-selection) | Сохраняет набор выбора. |
+| | [⚙️ CandidateViewSet.musicbrainz_release](docs/api/apps/intake/views.md#candidateviewset-musicbrainz_release) | Выбирает издание MusicBrainz. |
+| | [⚙️ CandidateViewSet.musicbrainz_search](docs/api/apps/intake/views.md#candidateviewset-musicbrainz_search) | Ищет издания в MusicBrainz по запросу принимающего. |
+| | [⚙️ CandidateViewSet.reparse](docs/api/apps/intake/views.md#candidateviewset-reparse) | Отправляет кандидата на повторный разбор. |
+| | [⚙️ CandidateViewSet.reject](docs/api/apps/intake/views.md#candidateviewset-reject) | Отклоняет кандидата. |
+| | [⚙️ CandidateViewSet.accept](docs/api/apps/intake/views.md#candidateviewset-accept) | Сохраняет итоговый набор и подтверждает кандидата. |
+| | [⚙️ CandidateViewSet.history](docs/api/apps/intake/views.md#candidateviewset-history) | Отдаёт записи журнала по кандидату. |
+| | [⚙️ CandidateViewSet.cover](docs/api/apps/intake/views.md#candidateviewset-cover) | Отдаёт картинку варианта обложки. |
 | [**`apps/intake/workflow.py`**](docs/api/apps/intake/workflow.md) | | |
-| | [📦 TransitionError](docs/api/apps/intake/workflow.md#TransitionError) | Переход невозможен; сообщение — для человека. |
-| | [📦 WrongStatusError](docs/api/apps/intake/workflow.md#WrongStatusError) | Кандидат не в том статусе: его уже взяли, вернули или закрыли. |
-| | [📦 NotAllowedError](docs/api/apps/intake/workflow.md#NotAllowedError) | Нет права или кандидат в работе у другого человека. |
-| | [📦 NotReadyError](docs/api/apps/intake/workflow.md#NotReadyError) | Подтверждать рано: чего-то не хватает. API отдаёт это как 400 по полям. |
+| | [📦 TransitionError](docs/api/apps/intake/workflow.md#transitionerror) | Переход невозможен; сообщение — для человека. |
+| | [📦 WrongStatusError](docs/api/apps/intake/workflow.md#wrongstatuserror) | Кандидат не в том статусе: его уже взяли, вернули или закрыли. |
+| | [📦 NotAllowedError](docs/api/apps/intake/workflow.md#notallowederror) | Нет права или кандидат в работе у другого человека. |
+| | [📦 NotReadyError](docs/api/apps/intake/workflow.md#notreadyerror) | Подтверждать рано: чего-то не хватает. API отдаёт это как 400 по полям. |
 | | [🔧 take](docs/api/apps/intake/workflow.md#take) | Берёт кандидата в работу: пока он у этого человека, другие его не правят. |
 | | [🔧 return_to_queue](docs/api/apps/intake/workflow.md#return_to_queue) | Возвращает кандидата из работы в очередь. |
 | | [🔧 ensure_editable](docs/api/apps/intake/workflow.md#ensure_editable) | Проверяет, что человек может править кандидата: он в работе и именно у него. |
@@ -1417,71 +1417,71 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 finish_adding](docs/api/apps/intake/workflow.md#finish_adding) | Альбом добавлен в коллекцию: кандидат становится принятым. |
 | | [🔧 fail_adding](docs/api/apps/intake/workflow.md#fail_adding) | Добавление не удалось: кандидат возвращается к тому, кто его подтвердил. |
 | [**`apps/integrations/coverart.py`**](docs/api/apps/integrations/coverart.md) | | |
-| | [📦 CoverArtError](docs/api/apps/integrations/coverart.md#CoverArtError) | Cover Art Archive недоступен или ответил непонятно; сообщение — для человека. |
-| | [📦 CoverArt](docs/api/apps/integrations/coverart.md#CoverArt) | Передняя обложка издания. |
+| | [📦 CoverArtError](docs/api/apps/integrations/coverart.md#coverarterror) | Cover Art Archive недоступен или ответил непонятно; сообщение — для человека. |
+| | [📦 CoverArt](docs/api/apps/integrations/coverart.md#coverart) | Передняя обложка издания. |
 | | [🔧 front_cover](docs/api/apps/integrations/coverart.md#front_cover) | Находит переднюю обложку издания. |
 | | [🔧 download](docs/api/apps/integrations/coverart.md#download) | Скачивает картинку обложки. |
 | [**`apps/integrations/lms.py`**](docs/api/apps/integrations/lms.md) | | |
-| | [📦 LmsError](docs/api/apps/integrations/lms.md#LmsError) | LMS недоступен или ответил не так; сообщение — для человека, с адресом сервера. |
+| | [📦 LmsError](docs/api/apps/integrations/lms.md#lmserror) | LMS недоступен или ответил не так; сообщение — для человека, с адресом сервера. |
 | | [🔧 is_scanning](docs/api/apps/integrations/lms.md#is_scanning) | Идёт ли сейчас сканирование библиотеки. |
 | | [🔧 start_rescan](docs/api/apps/integrations/lms.md#start_rescan) | Запускает сканирование изменений в библиотеке. |
 | [**`apps/integrations/musicbrainz.py`**](docs/api/apps/integrations/musicbrainz.md) | | |
-| | [📦 MusicBrainzError](docs/api/apps/integrations/musicbrainz.md#MusicBrainzError) | MusicBrainz выключен, недоступен или ответил ошибкой. |
-| | [📦 ReleaseNotFoundError](docs/api/apps/integrations/musicbrainz.md#ReleaseNotFoundError) | Релиза с таким MBID в MusicBrainz нет: ошибка в запросе, а не в сервисе. |
-| | [📦 Release](docs/api/apps/integrations/musicbrainz.md#Release) | Издание альбома из поиска — один из вариантов для выбора. |
-| | [📦 ReleaseTrack](docs/api/apps/integrations/musicbrainz.md#ReleaseTrack) | Трек релиза. |
-| | [📦 ReleaseDetails](docs/api/apps/integrations/musicbrainz.md#ReleaseDetails) | Подробности релиза для предложений по полям. |
+| | [📦 MusicBrainzError](docs/api/apps/integrations/musicbrainz.md#musicbrainzerror) | MusicBrainz выключен, недоступен или ответил ошибкой. |
+| | [📦 ReleaseNotFoundError](docs/api/apps/integrations/musicbrainz.md#releasenotfounderror) | Релиза с таким MBID в MusicBrainz нет: ошибка в запросе, а не в сервисе. |
+| | [📦 Release](docs/api/apps/integrations/musicbrainz.md#release) | Издание альбома из поиска — один из вариантов для выбора. |
+| | [📦 ReleaseTrack](docs/api/apps/integrations/musicbrainz.md#releasetrack) | Трек релиза. |
+| | [📦 ReleaseDetails](docs/api/apps/integrations/musicbrainz.md#releasedetails) | Подробности релиза для предложений по полям. |
 | | [🔧 search_releases](docs/api/apps/integrations/musicbrainz.md#search_releases) | Ищет издания альбома. |
 | | [🔧 get_release](docs/api/apps/integrations/musicbrainz.md#get_release) | Получает релиз с треками, группой релиза, лейблом и жанрами. |
 | | [🔧 user_agent](docs/api/apps/integrations/musicbrainz.md#user_agent) | Как мы представляемся внешним сервисам: программа, версия и контакт. |
 | [**`apps/reports/apps.py`**](docs/api/apps/reports/apps.md) | | |
-| | [📦 ReportsConfig](docs/api/apps/reports/apps.md#ReportsConfig) | Сообщения пользователей об ошибках в альбомах и треках. |
+| | [📦 ReportsConfig](docs/api/apps/reports/apps.md#reportsconfig) | Сообщения пользователей об ошибках в альбомах и треках. |
 | [**`apps/reports/filters.py`**](docs/api/apps/reports/filters.md) | | |
-| | [📦 ReportFilter](docs/api/apps/reports/filters.md#ReportFilter) | Фильтры сообщений: этап разбора, альбом и автор. |
-| | [⚙️ ReportFilter.filter_album](docs/api/apps/reports/filters.md#ReportFilter-filter_album) | Сообщения об альбоме и о любом его треке. |
+| | [📦 ReportFilter](docs/api/apps/reports/filters.md#reportfilter) | Фильтры сообщений: этап разбора, альбом и автор. |
+| | [⚙️ ReportFilter.filter_album](docs/api/apps/reports/filters.md#reportfilter-filter_album) | Сообщения об альбоме и о любом его треке. |
 | [**`apps/reports/models.py`**](docs/api/apps/reports/models.md) | | |
-| | [📦 ReportStatus](docs/api/apps/reports/models.md#ReportStatus) | Этапы разбора сообщения об ошибке. |
-| | [📦 Report](docs/api/apps/reports/models.md#Report) | Сообщение об ошибке в альбоме или треке от пользователя без права правки. |
+| | [📦 ReportStatus](docs/api/apps/reports/models.md#reportstatus) | Этапы разбора сообщения об ошибке. |
+| | [📦 Report](docs/api/apps/reports/models.md#report) | Сообщение об ошибке в альбоме или треке от пользователя без права правки. |
 | [**`apps/reports/serializers.py`**](docs/api/apps/reports/serializers.md) | | |
-| | [📦 ReportUserSerializer](docs/api/apps/reports/serializers.md#ReportUserSerializer) | Пользователь: ID и логин. |
-| | [📦 ReportAlbumSerializer](docs/api/apps/reports/serializers.md#ReportAlbumSerializer) | Альбом, о котором сообщение: ID, название и имя исполнителя. |
-| | [📦 ReportTrackSerializer](docs/api/apps/reports/serializers.md#ReportTrackSerializer) | Трек, о котором сообщение: ID, название и альбом, в котором он лежит. |
-| | [📦 ReportSerializer](docs/api/apps/reports/serializers.md#ReportSerializer) | Сообщение об ошибке. |
-| | [📦 ReportCreateSerializer](docs/api/apps/reports/serializers.md#ReportCreateSerializer) | Новое сообщение об ошибке: что не так и в чём именно. |
-| | [⚙️ ReportCreateSerializer.validate](docs/api/apps/reports/serializers.md#ReportCreateSerializer-validate) | Сообщение бывает об альбоме или о треке, но не об обоих сразу. |
-| | [📦 ReportResolveSerializer](docs/api/apps/reports/serializers.md#ReportResolveSerializer) | Закрытие сообщения: что решили и почему. |
+| | [📦 ReportUserSerializer](docs/api/apps/reports/serializers.md#reportuserserializer) | Пользователь: ID и логин. |
+| | [📦 ReportAlbumSerializer](docs/api/apps/reports/serializers.md#reportalbumserializer) | Альбом, о котором сообщение: ID, название и имя исполнителя. |
+| | [📦 ReportTrackSerializer](docs/api/apps/reports/serializers.md#reporttrackserializer) | Трек, о котором сообщение: ID, название и альбом, в котором он лежит. |
+| | [📦 ReportSerializer](docs/api/apps/reports/serializers.md#reportserializer) | Сообщение об ошибке. |
+| | [📦 ReportCreateSerializer](docs/api/apps/reports/serializers.md#reportcreateserializer) | Новое сообщение об ошибке: что не так и в чём именно. |
+| | [⚙️ ReportCreateSerializer.validate](docs/api/apps/reports/serializers.md#reportcreateserializer-validate) | Сообщение бывает об альбоме или о треке, но не об обоих сразу. |
+| | [📦 ReportResolveSerializer](docs/api/apps/reports/serializers.md#reportresolveserializer) | Закрытие сообщения: что решили и почему. |
 | [**`apps/reports/views.py`**](docs/api/apps/reports/views.md) | | |
-| | [⚙️ ReportViewSet.create](docs/api/apps/reports/views.md#ReportViewSet-create) | Создаёт сообщение от имени текущего пользователя. |
-| | [⚙️ ReportViewSet.take](docs/api/apps/reports/views.md#ReportViewSet-take) | Берёт сообщение в работу. |
-| | [⚙️ ReportViewSet.resolve](docs/api/apps/reports/views.md#ReportViewSet-resolve) | Закрывает сообщение: исправлено или отклонено. |
+| | [⚙️ ReportViewSet.create](docs/api/apps/reports/views.md#reportviewset-create) | Создаёт сообщение от имени текущего пользователя. |
+| | [⚙️ ReportViewSet.take](docs/api/apps/reports/views.md#reportviewset-take) | Берёт сообщение в работу. |
+| | [⚙️ ReportViewSet.resolve](docs/api/apps/reports/views.md#reportviewset-resolve) | Закрывает сообщение: исправлено или отклонено. |
 | [**`apps/users/apps.py`**](docs/api/apps/users/apps.md) | | |
-| | [📦 UsersConfig](docs/api/apps/users/apps.md#UsersConfig) | Пользователи, роли и дополнительные права. |
+| | [📦 UsersConfig](docs/api/apps/users/apps.md#usersconfig) | Пользователи, роли и дополнительные права. |
 | [**`apps/users/filters.py`**](docs/api/apps/users/filters.md) | | |
-| | [📦 UserFilter](docs/api/apps/users/filters.md#UserFilter) | Фильтры списка пользователей. |
+| | [📦 UserFilter](docs/api/apps/users/filters.md#userfilter) | Фильтры списка пользователей. |
 | [**`apps/users/models.py`**](docs/api/apps/users/models.md) | | |
-| | [📦 User](docs/api/apps/users/models.md#User) | Пользователь сервиса — член семьи с доступом к коллекции. |
+| | [📦 User](docs/api/apps/users/models.md#user) | Пользователь сервиса — член семьи с доступом к коллекции. |
 | [**`apps/users/roles.py`**](docs/api/apps/users/roles.md) | | |
-| | [📦 Role](docs/api/apps/users/roles.md#Role) | Названия групп-ролей. |
+| | [📦 Role](docs/api/apps/users/roles.md#role) | Названия групп-ролей. |
 | [**`apps/users/serializers.py`**](docs/api/apps/users/serializers.md) | | |
 | | [🔧 check_password_strength](docs/api/apps/users/serializers.md#check_password_strength) | Проверяет пароль валидаторами Django и отдаёт ошибки в виде, понятном DRF. |
-| | [📦 TokenPairSerializer](docs/api/apps/users/serializers.md#TokenPairSerializer) | Ответ на вход и смену пароля — только для схемы API. |
-| | [📦 LogoutSerializer](docs/api/apps/users/serializers.md#LogoutSerializer) | Выход: какой refresh-токен отозвать. |
-| | [⚙️ LogoutSerializer.validate_refresh](docs/api/apps/users/serializers.md#LogoutSerializer-validate_refresh) | Проверяет, что токен действующий и принадлежит вошедшему пользователю. |
-| | [📦 ProfileSerializer](docs/api/apps/users/serializers.md#ProfileSerializer) | Профиль вошедшего пользователя. |
-| | [⚙️ ProfileSerializer.get_roles](docs/api/apps/users/serializers.md#ProfileSerializer-get_roles) | Названия групп-ролей. |
-| | [⚙️ ProfileSerializer.get_permissions](docs/api/apps/users/serializers.md#ProfileSerializer-get_permissions) | Права роли и дополнительные права вместе. |
-| | [📦 PasswordChangeSerializer](docs/api/apps/users/serializers.md#PasswordChangeSerializer) | Смена своего пароля. |
-| | [⚙️ PasswordChangeSerializer.validate_old_password](docs/api/apps/users/serializers.md#PasswordChangeSerializer-validate_old_password) | Старый пароль должен подходить. |
+| | [📦 TokenPairSerializer](docs/api/apps/users/serializers.md#tokenpairserializer) | Ответ на вход и смену пароля — только для схемы API. |
+| | [📦 LogoutSerializer](docs/api/apps/users/serializers.md#logoutserializer) | Выход: какой refresh-токен отозвать. |
+| | [⚙️ LogoutSerializer.validate_refresh](docs/api/apps/users/serializers.md#logoutserializer-validate_refresh) | Проверяет, что токен действующий и принадлежит вошедшему пользователю. |
+| | [📦 ProfileSerializer](docs/api/apps/users/serializers.md#profileserializer) | Профиль вошедшего пользователя. |
+| | [⚙️ ProfileSerializer.get_roles](docs/api/apps/users/serializers.md#profileserializer-get_roles) | Названия групп-ролей. |
+| | [⚙️ ProfileSerializer.get_permissions](docs/api/apps/users/serializers.md#profileserializer-get_permissions) | Права роли и дополнительные права вместе. |
+| | [📦 PasswordChangeSerializer](docs/api/apps/users/serializers.md#passwordchangeserializer) | Смена своего пароля. |
+| | [⚙️ PasswordChangeSerializer.validate_old_password](docs/api/apps/users/serializers.md#passwordchangeserializer-validate_old_password) | Старый пароль должен подходить. |
 | | [🔧 grantable_permissions](docs/api/apps/users/serializers.md#grantable_permissions) | Права, которые можно выдать пользователю дополнительно. |
 | | [🔧 permission_code](docs/api/apps/users/serializers.md#permission_code) | Право в записи `приложение.код`, как в `user.has_perm()`. |
-| | [📦 PermissionCodeField](docs/api/apps/users/serializers.md#PermissionCodeField) | Право в API — строка `catalog.trash_album`, а не номер записи. |
-| | [📦 UserSerializer](docs/api/apps/users/serializers.md#UserSerializer) | Пользователь глазами владельца: роли, дополнительные права, блокировка. |
-| | [⚙️ UserSerializer.validate_password](docs/api/apps/users/serializers.md#UserSerializer-validate_password) | Пароль нового пользователя проверяется теми же правилами, что и при смене. |
-| | [📦 RoleSerializer](docs/api/apps/users/serializers.md#RoleSerializer) | Роль и её права. |
-| | [📦 PermissionSerializer](docs/api/apps/users/serializers.md#PermissionSerializer) | Право, которое можно выдать дополнительно. |
-| | [⚙️ PermissionSerializer.get_code](docs/api/apps/users/serializers.md#PermissionSerializer-get_code) | Право в записи `приложение.код`. |
-| | [📦 SetPasswordSerializer](docs/api/apps/users/serializers.md#SetPasswordSerializer) | Новый пароль, который задаёт владелец. |
-| | [⚙️ SetPasswordSerializer.validate_password](docs/api/apps/users/serializers.md#SetPasswordSerializer-validate_password) | Пароль проверяется теми же правилами, что и при смене. |
+| | [📦 PermissionCodeField](docs/api/apps/users/serializers.md#permissioncodefield) | Право в API — строка `catalog.trash_album`, а не номер записи. |
+| | [📦 UserSerializer](docs/api/apps/users/serializers.md#userserializer) | Пользователь глазами владельца: роли, дополнительные права, блокировка. |
+| | [⚙️ UserSerializer.validate_password](docs/api/apps/users/serializers.md#userserializer-validate_password) | Пароль нового пользователя проверяется теми же правилами, что и при смене. |
+| | [📦 RoleSerializer](docs/api/apps/users/serializers.md#roleserializer) | Роль и её права. |
+| | [📦 PermissionSerializer](docs/api/apps/users/serializers.md#permissionserializer) | Право, которое можно выдать дополнительно. |
+| | [⚙️ PermissionSerializer.get_code](docs/api/apps/users/serializers.md#permissionserializer-get_code) | Право в записи `приложение.код`. |
+| | [📦 SetPasswordSerializer](docs/api/apps/users/serializers.md#setpasswordserializer) | Новый пароль, который задаёт владелец. |
+| | [⚙️ SetPasswordSerializer.validate_password](docs/api/apps/users/serializers.md#setpasswordserializer-validate_password) | Пароль проверяется теми же правилами, что и при смене. |
 | [**`apps/users/services.py`**](docs/api/apps/users/services.md) | | |
 | | [🔧 is_owner](docs/api/apps/users/services.md#is_owner) | Состоит ли пользователь в роли «Владелец». |
 | | [🔧 is_last_active_owner](docs/api/apps/users/services.md#is_last_active_owner) | Последний ли это активный владелец: без него сервисом некому управлять. |
@@ -1495,11 +1495,11 @@ TOTAL                               6508      0   1478      0   100%
 | [**`apps/users/views.py`**](docs/api/apps/users/views.md) | | |
 | | [🔧 current_user](docs/api/apps/users/views.md#current_user) | Вошедший пользователь. Вью с `IsAuthenticated` сюда анонима не пустят. |
 | | [🔧 client_address](docs/api/apps/users/views.md#client_address) | Адрес клиента для журнала. |
-| | [⚙️ LogoutView.post](docs/api/apps/users/views.md#LogoutView-post) | Отзывает переданный refresh-токен. |
-| | [⚙️ PasswordChangeView.post](docs/api/apps/users/views.md#PasswordChangeView-post) | Меняет пароль и перевыпускает токены. |
-| | [⚙️ UserViewSet.block](docs/api/apps/users/views.md#UserViewSet-block) | Блокирует пользователя. |
-| | [⚙️ UserViewSet.unblock](docs/api/apps/users/views.md#UserViewSet-unblock) | Снимает блокировку. |
-| | [⚙️ UserViewSet.set_password](docs/api/apps/users/views.md#UserViewSet-set_password) | Задаёт пароль пользователю. |
+| | [⚙️ LogoutView.post](docs/api/apps/users/views.md#logoutview-post) | Отзывает переданный refresh-токен. |
+| | [⚙️ PasswordChangeView.post](docs/api/apps/users/views.md#passwordchangeview-post) | Меняет пароль и перевыпускает токены. |
+| | [⚙️ UserViewSet.block](docs/api/apps/users/views.md#userviewset-block) | Блокирует пользователя. |
+| | [⚙️ UserViewSet.unblock](docs/api/apps/users/views.md#userviewset-unblock) | Снимает блокировку. |
+| | [⚙️ UserViewSet.set_password](docs/api/apps/users/views.md#userviewset-set_password) | Задаёт пароль пользователю. |
 
 > 📘 **Полная документация** доступна в папке [`docs/api`](docs/api).
 

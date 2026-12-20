@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ScanSummarySerializer"></div>
+<div id="scansummaryserializer"></div>
 
 ## ScanSummarySerializer
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="ScanStateSerializer"></div>
+<div id="scanstateserializer"></div>
 
 ## ScanStateSerializer
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="IssueSerializer"></div>
+<div id="issueserializer"></div>
 
 ## IssueSerializer
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="UserRefSerializer"></div>
+<div id="userrefserializer"></div>
 
 ## UserRefSerializer
 
@@ -66,7 +66,7 @@
 
 ---
 
-<div id="ArtistRefSerializer"></div>
+<div id="artistrefserializer"></div>
 
 ## ArtistRefSerializer
 
@@ -82,7 +82,7 @@
 
 ---
 
-<div id="ReturnSerializer"></div>
+<div id="returnserializer"></div>
 
 ## ReturnSerializer
 
@@ -98,7 +98,7 @@
 
 ---
 
-<div id="RejectSerializer"></div>
+<div id="rejectserializer"></div>
 
 ## RejectSerializer
 
@@ -114,7 +114,7 @@
 
 ---
 
-<div id="ReleaseChoiceSerializer"></div>
+<div id="releasechoiceserializer"></div>
 
 ## ReleaseChoiceSerializer
 
@@ -130,7 +130,7 @@
 
 ---
 
-<div id="MusicBrainzSearchSerializer"></div>
+<div id="musicbrainzsearchserializer"></div>
 
 ## MusicBrainzSearchSerializer
 
@@ -146,7 +146,7 @@
 
 ---
 
-<div id="MusicBrainzSearchSerializer-validate"></div>
+<div id="musicbrainzsearchserializer-validate"></div>
 
 ## MusicBrainzSearchSerializer.validate
 
@@ -162,7 +162,7 @@
 
 ---
 
-<div id="FieldChoiceSerializer"></div>
+<div id="fieldchoiceserializer"></div>
 
 ## FieldChoiceSerializer
 
@@ -178,7 +178,7 @@
 
 ---
 
-<div id="FieldChoiceSerializer-validate"></div>
+<div id="fieldchoiceserializer-validate"></div>
 
 ## FieldChoiceSerializer.validate
 
@@ -194,7 +194,7 @@
 
 ---
 
-<div id="ArtistChoiceSerializer"></div>
+<div id="artistchoiceserializer"></div>
 
 ## ArtistChoiceSerializer
 
@@ -210,7 +210,7 @@
 
 ---
 
-<div id="ArtistChoiceSerializer-validate"></div>
+<div id="artistchoiceserializer-validate"></div>
 
 ## ArtistChoiceSerializer.validate
 
@@ -226,7 +226,7 @@
 
 ---
 
-<div id="DuplicateChoiceSerializer"></div>
+<div id="duplicatechoiceserializer"></div>
 
 ## DuplicateChoiceSerializer
 
@@ -242,7 +242,7 @@
 
 ---
 
-<div id="DuplicateChoiceSerializer-validate"></div>
+<div id="duplicatechoiceserializer-validate"></div>
 
 ## DuplicateChoiceSerializer.validate
 
@@ -258,7 +258,7 @@
 
 ---
 
-<div id="SelectionSerializer"></div>
+<div id="selectionserializer"></div>
 
 ## SelectionSerializer
 
@@ -276,7 +276,7 @@
 
 ---
 
-<div id="SelectionSerializer-validate_fields"></div>
+<div id="selectionserializer-validate_fields"></div>
 
 ## SelectionSerializer.validate_fields
 
@@ -292,7 +292,7 @@
 
 ---
 
-<div id="SelectionSerializer-validate_artist"></div>
+<div id="selectionserializer-validate_artist"></div>
 
 ## SelectionSerializer.validate_artist
 
@@ -308,7 +308,7 @@
 
 ---
 
-<div id="SelectionSerializer-validate_cover"></div>
+<div id="selectionserializer-validate_cover"></div>
 
 ## SelectionSerializer.validate_cover
 
@@ -324,7 +324,7 @@
 
 ---
 
-<div id="SelectionSerializer-validate_duplicate"></div>
+<div id="selectionserializer-validate_duplicate"></div>
 
 ## SelectionSerializer.validate_duplicate
 
@@ -340,7 +340,7 @@
 
 ---
 
-<div id="SelectionSerializer-validate"></div>
+<div id="selectionserializer-validate"></div>
 
 ## SelectionSerializer.validate
 
@@ -356,7 +356,7 @@
 
 ---
 
-<div id="SelectionSerializer-selection"></div>
+<div id="selectionserializer-selection"></div>
 
 ## SelectionSerializer.selection
 
@@ -372,7 +372,7 @@
 
 ---
 
-<div id="CandidateSerializer"></div>
+<div id="candidateserializer"></div>
 
 ## CandidateSerializer
 
@@ -388,7 +388,7 @@
 
 ---
 
-<div id="CandidateSerializer-get_error_count"></div>
+<div id="candidateserializer-get_error_count"></div>
 
 ## CandidateSerializer.get_error_count
 
@@ -404,7 +404,7 @@
 
 ---
 
-<div id="CandidateSerializer-get_warning_count"></div>
+<div id="candidateserializer-get_warning_count"></div>
 
 ## CandidateSerializer.get_warning_count
 
@@ -420,7 +420,7 @@
 
 ---
 
-<div id="ProposalSerializer"></div>
+<div id="proposalserializer"></div>
 
 ## ProposalSerializer
 
@@ -436,7 +436,7 @@
 
 ---
 
-<div id="CandidateTrackSerializer"></div>
+<div id="candidatetrackserializer"></div>
 
 ## CandidateTrackSerializer
 
@@ -452,7 +452,7 @@
 
 ---
 
-<div id="ReleaseVariantSerializer"></div>
+<div id="releasevariantserializer"></div>
 
 ## ReleaseVariantSerializer
 
@@ -468,7 +468,7 @@
 
 ---
 
-<div id="SimilarArtistSerializer"></div>
+<div id="similarartistserializer"></div>
 
 ## SimilarArtistSerializer
 
@@ -484,7 +484,7 @@
 
 ---
 
-<div id="CollectionAlbumSerializer"></div>
+<div id="collectionalbumserializer"></div>
 
 ## CollectionAlbumSerializer
 
@@ -500,7 +500,7 @@
 
 ---
 
-<div id="CandidateCoverSerializer"></div>
+<div id="candidatecoverserializer"></div>
 
 ## CandidateCoverSerializer
 
@@ -516,7 +516,7 @@
 
 ---
 
-<div id="CandidateCoverSerializer-get_preview_url"></div>
+<div id="candidatecoverserializer-get_preview_url"></div>
 
 ## CandidateCoverSerializer.get_preview_url
 
@@ -532,7 +532,7 @@
 
 ---
 
-<div id="CandidateDetailSerializer"></div>
+<div id="candidatedetailserializer"></div>
 
 ## CandidateDetailSerializer
 
@@ -551,7 +551,7 @@
 
 ---
 
-<div id="CandidateDetailSerializer-get_proposals"></div>
+<div id="candidatedetailserializer-get_proposals"></div>
 
 ## CandidateDetailSerializer.get_proposals
 
@@ -567,7 +567,7 @@
 
 ---
 
-<div id="CandidateDetailSerializer-get_similar_artists"></div>
+<div id="candidatedetailserializer-get_similar_artists"></div>
 
 ## CandidateDetailSerializer.get_similar_artists
 
@@ -583,7 +583,7 @@
 
 ---
 
-<div id="CandidateDetailSerializer-get_collection_albums"></div>
+<div id="candidatedetailserializer-get_collection_albums"></div>
 
 ## CandidateDetailSerializer.get_collection_albums
 
@@ -599,7 +599,7 @@
 
 ---
 
-<div id="CandidateDetailSerializer-get_target_path"></div>
+<div id="candidatedetailserializer-get_target_path"></div>
 
 ## CandidateDetailSerializer.get_target_path
 

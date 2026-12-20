@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ReportsConfig"></div>
+<div id="reportsconfig"></div>
 
 ## ReportsConfig
 

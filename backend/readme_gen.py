@@ -138,8 +138,8 @@ def doc_link_for(module: str) -> str:
 
 
 def anchor_for(name: str) -> str:
-    """Возвращает HTML-якорь для объекта."""
-    return name.replace(".", "-")
+    """Возвращает HTML-якорь для объекта: строчными, как GitHub приводит id в markdown."""
+    return name.replace(".", "-").lower()
 
 
 def group_by_module(all_docs: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:

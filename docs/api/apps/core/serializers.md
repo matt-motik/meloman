@@ -2,7 +2,7 @@
 
 ---
 
-<div id="FolderStateSerializer"></div>
+<div id="folderstateserializer"></div>
 
 ## FolderStateSerializer
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="FoldersSerializer"></div>
+<div id="foldersserializer"></div>
 
 ## FoldersSerializer
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="ServiceSettingsSerializer"></div>
+<div id="servicesettingsserializer"></div>
 
 ## ServiceSettingsSerializer
 
@@ -66,7 +66,7 @@
 
 ---
 
-<div id="ServiceSettingsSerializer-get_folders"></div>
+<div id="servicesettingsserializer-get_folders"></div>
 
 ## ServiceSettingsSerializer.get_folders
 

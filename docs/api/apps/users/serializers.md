@@ -18,7 +18,7 @@
 
 ---
 
-<div id="TokenPairSerializer"></div>
+<div id="tokenpairserializer"></div>
 
 ## TokenPairSerializer
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="LogoutSerializer"></div>
+<div id="logoutserializer"></div>
 
 ## LogoutSerializer
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="LogoutSerializer-validate_refresh"></div>
+<div id="logoutserializer-validate_refresh"></div>
 
 ## LogoutSerializer.validate_refresh
 
@@ -66,7 +66,7 @@
 
 ---
 
-<div id="ProfileSerializer"></div>
+<div id="profileserializer"></div>
 
 ## ProfileSerializer
 
@@ -82,7 +82,7 @@
 
 ---
 
-<div id="ProfileSerializer-get_roles"></div>
+<div id="profileserializer-get_roles"></div>
 
 ## ProfileSerializer.get_roles
 
@@ -98,7 +98,7 @@
 
 ---
 
-<div id="ProfileSerializer-get_permissions"></div>
+<div id="profileserializer-get_permissions"></div>
 
 ## ProfileSerializer.get_permissions
 
@@ -114,7 +114,7 @@
 
 ---
 
-<div id="PasswordChangeSerializer"></div>
+<div id="passwordchangeserializer"></div>
 
 ## PasswordChangeSerializer
 
@@ -130,7 +130,7 @@
 
 ---
 
-<div id="PasswordChangeSerializer-validate_old_password"></div>
+<div id="passwordchangeserializer-validate_old_password"></div>
 
 ## PasswordChangeSerializer.validate_old_password
 
@@ -178,7 +178,7 @@
 
 ---
 
-<div id="PermissionCodeField"></div>
+<div id="permissioncodefield"></div>
 
 ## PermissionCodeField
 
@@ -194,7 +194,7 @@
 
 ---
 
-<div id="UserSerializer"></div>
+<div id="userserializer"></div>
 
 ## UserSerializer
 
@@ -210,7 +210,7 @@
 
 ---
 
-<div id="UserSerializer-validate_password"></div>
+<div id="userserializer-validate_password"></div>
 
 ## UserSerializer.validate_password
 
@@ -226,7 +226,7 @@
 
 ---
 
-<div id="RoleSerializer"></div>
+<div id="roleserializer"></div>
 
 ## RoleSerializer
 
@@ -242,7 +242,7 @@
 
 ---
 
-<div id="PermissionSerializer"></div>
+<div id="permissionserializer"></div>
 
 ## PermissionSerializer
 
@@ -258,7 +258,7 @@
 
 ---
 
-<div id="PermissionSerializer-get_code"></div>
+<div id="permissionserializer-get_code"></div>
 
 ## PermissionSerializer.get_code
 
@@ -274,7 +274,7 @@
 
 ---
 
-<div id="SetPasswordSerializer"></div>
+<div id="setpasswordserializer"></div>
 
 ## SetPasswordSerializer
 
@@ -290,7 +290,7 @@
 
 ---
 
-<div id="SetPasswordSerializer-validate_password"></div>
+<div id="setpasswordserializer-validate_password"></div>
 
 ## SetPasswordSerializer.validate_password
 

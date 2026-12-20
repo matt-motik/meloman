@@ -2,7 +2,7 @@
 
 ---
 
-<div id="CandidateFilter"></div>
+<div id="candidatefilter"></div>
 
 ## CandidateFilter
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="CandidateFilter-filter_has_duplicate"></div>
+<div id="candidatefilter-filter_has_duplicate"></div>
 
 ## CandidateFilter.filter_has_duplicate
 

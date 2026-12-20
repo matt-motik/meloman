@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ImageError"></div>
+<div id="imageerror"></div>
 
 ## ImageError
 
@@ -18,7 +18,7 @@ CUE образа пропал или не сходится с кандидато
 
 ---
 
-<div id="ImagePart"></div>
+<div id="imagepart"></div>
 
 ## ImagePart
 

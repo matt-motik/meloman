@@ -2,7 +2,7 @@
 
 ---
 
-<div id="LayoutError"></div>
+<div id="layouterror"></div>
 
 ## LayoutError
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="AlbumValues"></div>
+<div id="albumvalues"></div>
 
 ## AlbumValues
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="TrackValues"></div>
+<div id="trackvalues"></div>
 
 ## TrackValues
 
@@ -56,7 +56,7 @@ Attributes:
 
 ---
 
-<div id="Layout"></div>
+<div id="layout"></div>
 
 ## Layout
 

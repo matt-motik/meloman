@@ -2,7 +2,7 @@
 
 ---
 
-<div id="AudioReadError"></div>
+<div id="audioreaderror"></div>
 
 ## AudioReadError
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="AudioFile"></div>
+<div id="audiofile"></div>
 
 ## AudioFile
 
@@ -46,7 +46,7 @@ Attributes:
 
 ---
 
-<div id="AudioFile-first"></div>
+<div id="audiofile-first"></div>
 
 ## AudioFile.first
 

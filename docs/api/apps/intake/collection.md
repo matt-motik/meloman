@@ -2,7 +2,7 @@
 
 ---
 
-<div id="CollectionAlbum"></div>
+<div id="collectionalbum"></div>
 
 ## CollectionAlbum
 

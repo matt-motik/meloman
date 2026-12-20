@@ -2,7 +2,7 @@
 
 ---
 
-<div id="NamePattern"></div>
+<div id="namepattern"></div>
 
 ## NamePattern
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="QualityMarker"></div>
+<div id="qualitymarker"></div>
 
 ## QualityMarker
 
@@ -42,7 +42,7 @@ Attributes:
 
 ---
 
-<div id="FolderName"></div>
+<div id="foldername"></div>
 
 ## FolderName
 
@@ -74,7 +74,7 @@ Attributes:
 
 ---
 
-<div id="ArtistFolderName"></div>
+<div id="artistfoldername"></div>
 
 ## ArtistFolderName
 
@@ -90,7 +90,7 @@ Attributes:
 
 ---
 
-<div id="FileName"></div>
+<div id="filename"></div>
 
 ## FileName
 

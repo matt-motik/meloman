@@ -2,7 +2,7 @@
 
 ---
 
-<div id="LmsError"></div>
+<div id="lmserror"></div>
 
 ## LmsError
 

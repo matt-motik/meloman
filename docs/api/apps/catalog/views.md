@@ -2,7 +2,7 @@
 
 ---
 
-<div id="GenreListView-get"></div>
+<div id="genrelistview-get"></div>
 
 ## GenreListView.get
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="AlbumViewSet-cover"></div>
+<div id="albumviewset-cover"></div>
 
 ## AlbumViewSet.cover
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="AlbumViewSet-trash"></div>
+<div id="albumviewset-trash"></div>
 
 ## AlbumViewSet.trash
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="AlbumViewSet-restore"></div>
+<div id="albumviewset-restore"></div>
 
 ## AlbumViewSet.restore
 
@@ -66,7 +66,7 @@
 
 ---
 
-<div id="ArtistViewSet-destroy"></div>
+<div id="artistviewset-destroy"></div>
 
 ## ArtistViewSet.destroy
 
@@ -82,7 +82,7 @@
 
 ---
 
-<div id="ArtistViewSet-merge"></div>
+<div id="artistviewset-merge"></div>
 
 ## ArtistViewSet.merge
 
@@ -98,7 +98,7 @@
 
 ---
 
-<div id="TrashView-get"></div>
+<div id="trashview-get"></div>
 
 ## TrashView.get
 
@@ -114,7 +114,7 @@
 
 ---
 
-<div id="TrashPurgeView-post"></div>
+<div id="trashpurgeview-post"></div>
 
 ## TrashPurgeView.post
 

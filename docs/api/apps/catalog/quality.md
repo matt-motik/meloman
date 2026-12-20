@@ -2,7 +2,7 @@
 
 ---
 
-<div id="QualityItem"></div>
+<div id="qualityitem"></div>
 
 ## QualityItem
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="QualityItem-format"></div>
+<div id="qualityitem-format"></div>
 
 ## QualityItem.format
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="QualityItem-sample_rate"></div>
+<div id="qualityitem-sample_rate"></div>
 
 ## QualityItem.sample_rate
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="QualityItem-bit_depth"></div>
+<div id="qualityitem-bit_depth"></div>
 
 ## QualityItem.bit_depth
 
@@ -66,7 +66,7 @@
 
 ---
 
-<div id="QualityItem-bitrate"></div>
+<div id="qualityitem-bitrate"></div>
 
 ## QualityItem.bitrate
 
@@ -82,7 +82,7 @@
 
 ---
 
-<div id="FileQuality"></div>
+<div id="filequality"></div>
 
 ## FileQuality
 
@@ -98,7 +98,7 @@
 
 ---
 
-<div id="AlbumQuality"></div>
+<div id="albumquality"></div>
 
 ## AlbumQuality
 

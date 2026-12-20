@@ -2,7 +2,7 @@
 
 ---
 
-<div id="TimeStampedModel"></div>
+<div id="timestampedmodel"></div>
 
 ## TimeStampedModel
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="CaseStyle"></div>
+<div id="casestyle"></div>
 
 ## CaseStyle
 
@@ -57,7 +57,7 @@ Raises:
 
 ---
 
-<div id="ServiceSettings"></div>
+<div id="servicesettings"></div>
 
 ## ServiceSettings
 
@@ -76,7 +76,7 @@ Raises:
 
 ---
 
-<div id="ServiceSettings-clean"></div>
+<div id="servicesettings-clean"></div>
 
 ## ServiceSettings.clean
 
@@ -92,7 +92,7 @@ Raises:
 
 ---
 
-<div id="ServiceSettings-load"></div>
+<div id="servicesettings-load"></div>
 
 ## ServiceSettings.load
 

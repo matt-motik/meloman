@@ -2,7 +2,7 @@
 
 ---
 
-<div id="JournalFilter"></div>
+<div id="journalfilter"></div>
 
 ## JournalFilter
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="JournalFilter-filter_object_type"></div>
+<div id="journalfilter-filter_object_type"></div>
 
 ## JournalFilter.filter_object_type
 

@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ServiceSettingsAdmin"></div>
+<div id="servicesettingsadmin"></div>
 
 ## ServiceSettingsAdmin
 

@@ -2,7 +2,7 @@
 
 ---
 
-<div id="Outcome"></div>
+<div id="outcome"></div>
 
 ## Outcome
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="ScanSummary"></div>
+<div id="scansummary"></div>
 
 ## ScanSummary
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="ScanSummary-count"></div>
+<div id="scansummary-count"></div>
 
 ## ScanSummary.count
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="ScanSummary-message"></div>
+<div id="scansummary-message"></div>
 
 ## ScanSummary.message
 

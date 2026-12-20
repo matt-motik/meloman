@@ -2,7 +2,7 @@
 
 ---
 
-<div id="CandidateStatus"></div>
+<div id="candidatestatus"></div>
 
 ## CandidateStatus
 
@@ -53,7 +53,7 @@
 
 ---
 
-<div id="DuplicateDecision"></div>
+<div id="duplicatedecision"></div>
 
 ## DuplicateDecision
 
@@ -69,7 +69,7 @@
 
 ---
 
-<div id="Candidate"></div>
+<div id="candidate"></div>
 
 ## Candidate
 
@@ -85,7 +85,7 @@
 
 ---
 
-<div id="CandidateTrack"></div>
+<div id="candidatetrack"></div>
 
 ## CandidateTrack
 
@@ -101,7 +101,7 @@
 
 ---
 
-<div id="CoverSource"></div>
+<div id="coversource"></div>
 
 ## CoverSource
 
@@ -117,7 +117,7 @@
 
 ---
 
-<div id="CandidateCover"></div>
+<div id="candidatecover"></div>
 
 ## CandidateCover
 
@@ -133,7 +133,7 @@
 
 ---
 
-<div id="CandidateCover-key"></div>
+<div id="candidatecover-key"></div>
 
 ## CandidateCover.key
 
@@ -149,7 +149,7 @@
 
 ---
 
-<div id="ProposalField"></div>
+<div id="proposalfield"></div>
 
 ## ProposalField
 
@@ -165,7 +165,7 @@
 
 ---
 
-<div id="ProposalSource"></div>
+<div id="proposalsource"></div>
 
 ## ProposalSource
 
@@ -181,7 +181,7 @@
 
 ---
 
-<div id="Proposal"></div>
+<div id="proposal"></div>
 
 ## Proposal
 

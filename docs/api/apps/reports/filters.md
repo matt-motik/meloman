@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ReportFilter"></div>
+<div id="reportfilter"></div>
 
 ## ReportFilter
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="ReportFilter-filter_album"></div>
+<div id="reportfilter-filter_album"></div>
 
 ## ReportFilter.filter_album
 

@@ -2,7 +2,7 @@
 
 ---
 
-<div id="CoverError"></div>
+<div id="covererror"></div>
 
 ## CoverError
 

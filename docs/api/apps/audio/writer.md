@@ -2,7 +2,7 @@
 
 ---
 
-<div id="TagWriteError"></div>
+<div id="tagwriteerror"></div>
 
 ## TagWriteError
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="Names"></div>
+<div id="names"></div>
 
 ## Names
 
@@ -40,7 +40,7 @@ Attributes:
 
 ---
 
-<div id="TagValues"></div>
+<div id="tagvalues"></div>
 
 ## TagValues
 

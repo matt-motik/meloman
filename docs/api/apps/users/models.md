@@ -2,7 +2,7 @@
 
 ---
 
-<div id="User"></div>
+<div id="user"></div>
 
 ## User
 

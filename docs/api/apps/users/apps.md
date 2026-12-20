@@ -2,7 +2,7 @@
 
 ---
 
-<div id="UsersConfig"></div>
+<div id="usersconfig"></div>
 
 ## UsersConfig
 

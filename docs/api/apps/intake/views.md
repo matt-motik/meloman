@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ScanView-required_permissions"></div>
+<div id="scanview-required_permissions"></div>
 
 ## ScanView.required_permissions
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="ScanView-get"></div>
+<div id="scanview-get"></div>
 
 ## ScanView.get
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="ScanView-post"></div>
+<div id="scanview-post"></div>
 
 ## ScanView.post
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="CandidateViewSet-take"></div>
+<div id="candidateviewset-take"></div>
 
 ## CandidateViewSet.take
 
@@ -66,7 +66,7 @@
 
 ---
 
-<div id="CandidateViewSet-return_"></div>
+<div id="candidateviewset-return_"></div>
 
 ## CandidateViewSet.return_
 
@@ -82,7 +82,7 @@
 
 ---
 
-<div id="CandidateViewSet-selection"></div>
+<div id="candidateviewset-selection"></div>
 
 ## CandidateViewSet.selection
 
@@ -98,7 +98,7 @@
 
 ---
 
-<div id="CandidateViewSet-musicbrainz_release"></div>
+<div id="candidateviewset-musicbrainz_release"></div>
 
 ## CandidateViewSet.musicbrainz_release
 
@@ -114,7 +114,7 @@
 
 ---
 
-<div id="CandidateViewSet-musicbrainz_search"></div>
+<div id="candidateviewset-musicbrainz_search"></div>
 
 ## CandidateViewSet.musicbrainz_search
 
@@ -130,7 +130,7 @@
 
 ---
 
-<div id="CandidateViewSet-reparse"></div>
+<div id="candidateviewset-reparse"></div>
 
 ## CandidateViewSet.reparse
 
@@ -146,7 +146,7 @@
 
 ---
 
-<div id="CandidateViewSet-reject"></div>
+<div id="candidateviewset-reject"></div>
 
 ## CandidateViewSet.reject
 
@@ -162,7 +162,7 @@
 
 ---
 
-<div id="CandidateViewSet-accept"></div>
+<div id="candidateviewset-accept"></div>
 
 ## CandidateViewSet.accept
 
@@ -178,7 +178,7 @@
 
 ---
 
-<div id="CandidateViewSet-history"></div>
+<div id="candidateviewset-history"></div>
 
 ## CandidateViewSet.history
 
@@ -194,7 +194,7 @@
 
 ---
 
-<div id="CandidateViewSet-cover"></div>
+<div id="candidateviewset-cover"></div>
 
 ## CandidateViewSet.cover
 

@@ -2,7 +2,7 @@
 
 ---
 
-<div id="JournalUserSerializer"></div>
+<div id="journaluserserializer"></div>
 
 ## JournalUserSerializer
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="JournalTargetSerializer"></div>
+<div id="journaltargetserializer"></div>
 
 ## JournalTargetSerializer
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="JournalEntrySerializer"></div>
+<div id="journalentryserializer"></div>
 
 ## JournalEntrySerializer
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="JournalEntrySerializer-get_target"></div>
+<div id="journalentryserializer-get_target"></div>
 
 ## JournalEntrySerializer.get_target
 

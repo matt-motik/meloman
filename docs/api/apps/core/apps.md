@@ -2,7 +2,7 @@
 
 ---
 
-<div id="CoreConfig"></div>
+<div id="coreconfig"></div>
 
 ## CoreConfig
 

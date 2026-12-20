@@ -2,7 +2,7 @@
 
 ---
 
-<div id="CoverArtError"></div>
+<div id="coverarterror"></div>
 
 ## CoverArtError
 
@@ -18,7 +18,7 @@ Cover Art Archive недоступен или ответил непонятно;
 
 ---
 
-<div id="CoverArt"></div>
+<div id="coverart"></div>
 
 ## CoverArt
 

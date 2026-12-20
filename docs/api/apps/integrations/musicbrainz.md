@@ -2,7 +2,7 @@
 
 ---
 
-<div id="MusicBrainzError"></div>
+<div id="musicbrainzerror"></div>
 
 ## MusicBrainzError
 
@@ -18,7 +18,7 @@ MusicBrainz выключен, недоступен или ответил оши�
 
 ---
 
-<div id="ReleaseNotFoundError"></div>
+<div id="releasenotfounderror"></div>
 
 ## ReleaseNotFoundError
 
@@ -34,7 +34,7 @@ MusicBrainz выключен, недоступен или ответил оши�
 
 ---
 
-<div id="Release"></div>
+<div id="release"></div>
 
 ## Release
 
@@ -64,7 +64,7 @@ Attributes:
 
 ---
 
-<div id="ReleaseTrack"></div>
+<div id="releasetrack"></div>
 
 ## ReleaseTrack
 
@@ -80,7 +80,7 @@ Attributes:
 
 ---
 
-<div id="ReleaseDetails"></div>
+<div id="releasedetails"></div>
 
 ## ReleaseDetails
 

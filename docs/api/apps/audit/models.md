@@ -2,7 +2,7 @@
 
 ---
 
-<div id="JournalAction"></div>
+<div id="journalaction"></div>
 
 ## JournalAction
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="JournalEntry"></div>
+<div id="journalentry"></div>
 
 ## JournalEntry
 

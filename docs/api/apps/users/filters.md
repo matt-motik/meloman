@@ -2,7 +2,7 @@
 
 ---
 
-<div id="UserFilter"></div>
+<div id="userfilter"></div>
 
 ## UserFilter
 

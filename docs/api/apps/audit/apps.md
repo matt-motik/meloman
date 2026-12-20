@@ -2,7 +2,7 @@
 
 ---
 
-<div id="AuditConfig"></div>
+<div id="auditconfig"></div>
 
 ## AuditConfig
 

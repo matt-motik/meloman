@@ -2,7 +2,7 @@
 
 ---
 
-<div id="AlbumFilter"></div>
+<div id="albumfilter"></div>
 
 ## AlbumFilter
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="AlbumFilter-filter_audio_format"></div>
+<div id="albumfilter-filter_audio_format"></div>
 
 ## AlbumFilter.filter_audio_format
 
@@ -37,7 +37,7 @@
 
 ---
 
-<div id="TrackFilter"></div>
+<div id="trackfilter"></div>
 
 ## TrackFilter
 

@@ -2,7 +2,7 @@
 
 ---
 
-<div id="DictionaryMatch"></div>
+<div id="dictionarymatch"></div>
 
 ## DictionaryMatch
 
@@ -22,7 +22,7 @@ Attributes:
 
 ---
 
-<div id="SimilarArtist"></div>
+<div id="similarartist"></div>
 
 ## SimilarArtist
 

@@ -2,7 +2,7 @@
 
 ---
 
-<div id="CatalogConfig"></div>
+<div id="catalogconfig"></div>
 
 ## CatalogConfig
 

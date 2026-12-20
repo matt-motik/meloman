@@ -2,7 +2,7 @@
 
 ---
 
-<div id="IssueLevel"></div>
+<div id="issuelevel"></div>
 
 ## IssueLevel
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="IssueCode"></div>
+<div id="issuecode"></div>
 
 ## IssueCode
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="Issue"></div>
+<div id="issue"></div>
 
 ## Issue
 

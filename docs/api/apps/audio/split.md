@@ -2,7 +2,7 @@
 
 ---
 
-<div id="SplitError"></div>
+<div id="spliterror"></div>
 
 ## SplitError
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="Cut"></div>
+<div id="cut"></div>
 
 ## Cut
 

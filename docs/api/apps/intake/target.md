@@ -2,7 +2,7 @@
 
 ---
 
-<div id="Target"></div>
+<div id="target"></div>
 
 ## Target
 

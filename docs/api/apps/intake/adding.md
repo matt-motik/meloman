@@ -2,7 +2,7 @@
 
 ---
 
-<div id="AddingError"></div>
+<div id="addingerror"></div>
 
 ## AddingError
 

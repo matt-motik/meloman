@@ -2,7 +2,7 @@
 
 ---
 
-<div id="JournalEntryAdmin"></div>
+<div id="journalentryadmin"></div>
 
 ## JournalEntryAdmin
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="JournalEntryAdmin-target"></div>
+<div id="journalentryadmin-target"></div>
 
 ## JournalEntryAdmin.target
 

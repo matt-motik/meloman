@@ -2,7 +2,7 @@
 
 ---
 
-<div id="PageNumberPagination"></div>
+<div id="pagenumberpagination"></div>
 
 ## PageNumberPagination
 

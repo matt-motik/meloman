@@ -38,7 +38,7 @@
 
 ---
 
-<div id="LogoutView-post"></div>
+<div id="logoutview-post"></div>
 
 ## LogoutView.post
 
@@ -54,7 +54,7 @@
 
 ---
 
-<div id="PasswordChangeView-post"></div>
+<div id="passwordchangeview-post"></div>
 
 ## PasswordChangeView.post
 
@@ -70,7 +70,7 @@
 
 ---
 
-<div id="UserViewSet-block"></div>
+<div id="userviewset-block"></div>
 
 ## UserViewSet.block
 
@@ -86,7 +86,7 @@
 
 ---
 
-<div id="UserViewSet-unblock"></div>
+<div id="userviewset-unblock"></div>
 
 ## UserViewSet.unblock
 
@@ -102,7 +102,7 @@
 
 ---
 
-<div id="UserViewSet-set_password"></div>
+<div id="userviewset-set_password"></div>
 
 ## UserViewSet.set_password
 

@@ -2,7 +2,7 @@
 
 ---
 
-<div id="SearchFilter"></div>
+<div id="searchfilter"></div>
 
 ## SearchFilter
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="OrderingFilter"></div>
+<div id="orderingfilter"></div>
 
 ## OrderingFilter
 

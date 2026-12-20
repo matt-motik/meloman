@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ModelPermissions"></div>
+<div id="modelpermissions"></div>
 
 ## ModelPermissions
 
@@ -26,7 +26,7 @@
 
 ---
 
-<div id="HasPermissions"></div>
+<div id="haspermissions"></div>
 
 ## HasPermissions
 

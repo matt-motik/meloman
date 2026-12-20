@@ -2,7 +2,7 @@
 
 ---
 
-<div id="FieldChoice"></div>
+<div id="fieldchoice"></div>
 
 ## FieldChoice
 
@@ -21,7 +21,7 @@
 
 ---
 
-<div id="ArtistChoice"></div>
+<div id="artistchoice"></div>
 
 ## ArtistChoice
 
@@ -37,7 +37,7 @@
 
 ---
 
-<div id="CoverChoice"></div>
+<div id="coverchoice"></div>
 
 ## CoverChoice
 
@@ -53,7 +53,7 @@
 
 ---
 
-<div id="DuplicateChoice"></div>
+<div id="duplicatechoice"></div>
 
 ## DuplicateChoice
 
@@ -69,7 +69,7 @@
 
 ---
 
-<div id="Selection"></div>
+<div id="selection"></div>
 
 ## Selection
 
@@ -85,7 +85,7 @@
 
 ---
 
-<div id="Change"></div>
+<div id="change"></div>
 
 ## Change
 

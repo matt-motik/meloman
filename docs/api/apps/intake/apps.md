@@ -2,7 +2,7 @@
 
 ---
 
-<div id="IntakeConfig"></div>
+<div id="intakeconfig"></div>
 
 ## IntakeConfig
 

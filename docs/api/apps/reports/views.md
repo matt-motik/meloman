@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ReportViewSet-create"></div>
+<div id="reportviewset-create"></div>
 
 ## ReportViewSet.create
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="ReportViewSet-take"></div>
+<div id="reportviewset-take"></div>
 
 ## ReportViewSet.take
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="ReportViewSet-resolve"></div>
+<div id="reportviewset-resolve"></div>
 
 ## ReportViewSet.resolve
 

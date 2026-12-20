@@ -2,7 +2,7 @@
 
 ---
 
-<div id="AlbumArtistSerializer"></div>
+<div id="albumartistserializer"></div>
 
 ## AlbumArtistSerializer
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="AddedBySerializer"></div>
+<div id="addedbyserializer"></div>
 
 ## AddedBySerializer
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="AlbumRefSerializer"></div>
+<div id="albumrefserializer"></div>
 
 ## AlbumRefSerializer
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="AlbumSerializer"></div>
+<div id="albumserializer"></div>
 
 ## AlbumSerializer
 
@@ -66,7 +66,7 @@
 
 ---
 
-<div id="DiscTrackSerializer"></div>
+<div id="disctrackserializer"></div>
 
 ## DiscTrackSerializer
 
@@ -82,7 +82,7 @@
 
 ---
 
-<div id="DiscSerializer"></div>
+<div id="discserializer"></div>
 
 ## DiscSerializer
 
@@ -98,7 +98,7 @@
 
 ---
 
-<div id="AlbumDetailSerializer"></div>
+<div id="albumdetailserializer"></div>
 
 ## AlbumDetailSerializer
 
@@ -114,7 +114,7 @@
 
 ---
 
-<div id="AlbumDetailSerializer-get_discs"></div>
+<div id="albumdetailserializer-get_discs"></div>
 
 ## AlbumDetailSerializer.get_discs
 
@@ -130,7 +130,7 @@
 
 ---
 
-<div id="TrackSerializer"></div>
+<div id="trackserializer"></div>
 
 ## TrackSerializer
 
@@ -162,7 +162,7 @@
 
 ---
 
-<div id="AlbumUpdateSerializer"></div>
+<div id="albumupdateserializer"></div>
 
 ## AlbumUpdateSerializer
 
@@ -178,7 +178,7 @@
 
 ---
 
-<div id="AlbumUpdateSerializer-validate_country"></div>
+<div id="albumupdateserializer-validate_country"></div>
 
 ## AlbumUpdateSerializer.validate_country
 
@@ -194,7 +194,7 @@
 
 ---
 
-<div id="AlbumUpdateSerializer-validate"></div>
+<div id="albumupdateserializer-validate"></div>
 
 ## AlbumUpdateSerializer.validate
 
@@ -210,7 +210,7 @@
 
 ---
 
-<div id="TrackUpdateSerializer"></div>
+<div id="trackupdateserializer"></div>
 
 ## TrackUpdateSerializer
 
@@ -226,7 +226,7 @@
 
 ---
 
-<div id="TrackUpdateSerializer-validate"></div>
+<div id="trackupdateserializer-validate"></div>
 
 ## TrackUpdateSerializer.validate
 
@@ -242,7 +242,7 @@
 
 ---
 
-<div id="ArtistSerializer"></div>
+<div id="artistserializer"></div>
 
 ## ArtistSerializer
 
@@ -258,7 +258,7 @@
 
 ---
 
-<div id="ArtistAliasSerializer"></div>
+<div id="artistaliasserializer"></div>
 
 ## ArtistAliasSerializer
 
@@ -274,7 +274,7 @@
 
 ---
 
-<div id="ArtistAlbumSerializer"></div>
+<div id="artistalbumserializer"></div>
 
 ## ArtistAlbumSerializer
 
@@ -290,7 +290,7 @@
 
 ---
 
-<div id="ArtistDetailSerializer"></div>
+<div id="artistdetailserializer"></div>
 
 ## ArtistDetailSerializer
 
@@ -306,7 +306,7 @@
 
 ---
 
-<div id="ArtistWriteSerializer"></div>
+<div id="artistwriteserializer"></div>
 
 ## ArtistWriteSerializer
 
@@ -322,7 +322,7 @@
 
 ---
 
-<div id="ArtistWriteSerializer-validate"></div>
+<div id="artistwriteserializer-validate"></div>
 
 ## ArtistWriteSerializer.validate
 
@@ -338,7 +338,7 @@
 
 ---
 
-<div id="ArtistMergeSerializer"></div>
+<div id="artistmergeserializer"></div>
 
 ## ArtistMergeSerializer
 
@@ -354,7 +354,7 @@
 
 ---
 
-<div id="ArtistMergeSerializer-validate_into"></div>
+<div id="artistmergeserializer-validate_into"></div>
 
 ## ArtistMergeSerializer.validate_into
 
@@ -370,7 +370,7 @@
 
 ---
 
-<div id="ArtistMergeSerializer-validate"></div>
+<div id="artistmergeserializer-validate"></div>
 
 ## ArtistMergeSerializer.validate
 
@@ -386,7 +386,7 @@
 
 ---
 
-<div id="TrashUserSerializer"></div>
+<div id="trashuserserializer"></div>
 
 ## TrashUserSerializer
 
@@ -402,7 +402,7 @@
 
 ---
 
-<div id="TrashedAlbumSerializer"></div>
+<div id="trashedalbumserializer"></div>
 
 ## TrashedAlbumSerializer
 
@@ -418,7 +418,7 @@
 
 ---
 
-<div id="RejectedInTrashSerializer"></div>
+<div id="rejectedintrashserializer"></div>
 
 ## RejectedInTrashSerializer
 
@@ -434,7 +434,7 @@
 
 ---
 
-<div id="TrashContentsSerializer"></div>
+<div id="trashcontentsserializer"></div>
 
 ## TrashContentsSerializer
 
@@ -450,7 +450,7 @@
 
 ---
 
-<div id="TrashPurgeSerializer"></div>
+<div id="trashpurgeserializer"></div>
 
 ## TrashPurgeSerializer
 
@@ -466,7 +466,7 @@
 
 ---
 
-<div id="TrashPurgeResultSerializer"></div>
+<div id="trashpurgeresultserializer"></div>
 
 ## TrashPurgeResultSerializer
 

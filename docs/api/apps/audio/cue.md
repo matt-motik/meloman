@@ -2,7 +2,7 @@
 
 ---
 
-<div id="CueError"></div>
+<div id="cueerror"></div>
 
 ## CueError
 
@@ -18,7 +18,7 @@ CUE нельзя использовать: он испорчен или не с�
 
 ---
 
-<div id="CueTrack"></div>
+<div id="cuetrack"></div>
 
 ## CueTrack
 
@@ -41,7 +41,7 @@ Attributes:
 
 ---
 
-<div id="CueTrack-start_ms"></div>
+<div id="cuetrack-start_ms"></div>
 
 ## CueTrack.start_ms
 
@@ -57,7 +57,7 @@ Attributes:
 
 ---
 
-<div id="CueTrack-pregap_ms"></div>
+<div id="cuetrack-pregap_ms"></div>
 
 ## CueTrack.pregap_ms
 
@@ -73,7 +73,7 @@ Attributes:
 
 ---
 
-<div id="CueFile"></div>
+<div id="cuefile"></div>
 
 ## CueFile
 
@@ -89,7 +89,7 @@ Attributes:
 
 ---
 
-<div id="CueSheet"></div>
+<div id="cuesheet"></div>
 
 ## CueSheet
 
@@ -105,7 +105,7 @@ Attributes:
 
 ---
 
-<div id="CueSheet-tracks"></div>
+<div id="cuesheet-tracks"></div>
 
 ## CueSheet.tracks
 
@@ -121,7 +121,7 @@ Attributes:
 
 ---
 
-<div id="CueMatch"></div>
+<div id="cuematch"></div>
 
 ## CueMatch
 
@@ -141,7 +141,7 @@ Attributes:
 
 ---
 
-<div id="ChosenCue"></div>
+<div id="chosencue"></div>
 
 ## ChosenCue
 
@@ -157,7 +157,7 @@ CUE, по которому режется альбом.
 
 ---
 
-<div id="CueChoice"></div>
+<div id="cuechoice"></div>
 
 ## CueChoice
 
@@ -178,7 +178,7 @@ Attributes:
 
 ---
 
-<div id="TrackSpan"></div>
+<div id="trackspan"></div>
 
 ## TrackSpan
 
@@ -203,7 +203,7 @@ Attributes:
 
 ---
 
-<div id="TrackSpan-start_ms"></div>
+<div id="trackspan-start_ms"></div>
 
 ## TrackSpan.start_ms
 
@@ -219,7 +219,7 @@ Attributes:
 
 ---
 
-<div id="TrackSpan-end_ms"></div>
+<div id="trackspan-end_ms"></div>
 
 ## TrackSpan.end_ms
 

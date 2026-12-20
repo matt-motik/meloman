@@ -18,7 +18,7 @@
 
 ---
 
-<div id="TrashQuerySet"></div>
+<div id="trashqueryset"></div>
 
 ## TrashQuerySet
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="TrashQuerySet-active"></div>
+<div id="trashqueryset-active"></div>
 
 ## TrashQuerySet.active
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="TrashQuerySet-trashed"></div>
+<div id="trashqueryset-trashed"></div>
 
 ## TrashQuerySet.trashed
 
@@ -66,7 +66,7 @@
 
 ---
 
-<div id="AudioFormat"></div>
+<div id="audioformat"></div>
 
 ## AudioFormat
 
@@ -100,7 +100,7 @@
 
 ---
 
-<div id="AudioProperties"></div>
+<div id="audioproperties"></div>
 
 ## AudioProperties
 
@@ -116,7 +116,7 @@
 
 ---
 
-<div id="AudioProperties-quality"></div>
+<div id="audioproperties-quality"></div>
 
 ## AudioProperties.quality
 
@@ -132,7 +132,7 @@
 
 ---
 
-<div id="AudioProperties-duration"></div>
+<div id="audioproperties-duration"></div>
 
 ## AudioProperties.duration
 
@@ -148,7 +148,7 @@
 
 ---
 
-<div id="Artist"></div>
+<div id="artist"></div>
 
 ## Artist
 
@@ -167,7 +167,7 @@
 
 ---
 
-<div id="Artist-save"></div>
+<div id="artist-save"></div>
 
 ## Artist.save
 
@@ -183,7 +183,7 @@
 
 ---
 
-<div id="ArtistAlias"></div>
+<div id="artistalias"></div>
 
 ## ArtistAlias
 
@@ -199,7 +199,7 @@
 
 ---
 
-<div id="ArtistAlias-save"></div>
+<div id="artistalias-save"></div>
 
 ## ArtistAlias.save
 
@@ -215,7 +215,7 @@
 
 ---
 
-<div id="Album"></div>
+<div id="album"></div>
 
 ## Album
 
@@ -234,7 +234,7 @@
 
 ---
 
-<div id="Track"></div>
+<div id="track"></div>
 
 ## Track
 
@@ -250,7 +250,7 @@
 
 ---
 
-<div id="TrackArtist"></div>
+<div id="trackartist"></div>
 
 ## TrackArtist
 

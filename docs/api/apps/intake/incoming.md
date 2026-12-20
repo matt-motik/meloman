@@ -2,7 +2,7 @@
 
 ---
 
-<div id="FileStat"></div>
+<div id="filestat"></div>
 
 ## FileStat
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="AlbumFolder"></div>
+<div id="albumfolder"></div>
 
 ## AlbumFolder
 
@@ -43,7 +43,7 @@ Attributes:
 
 ---
 
-<div id="AlbumFolder-source"></div>
+<div id="albumfolder-source"></div>
 
 ## AlbumFolder.source
 
@@ -59,7 +59,7 @@ Attributes:
 
 ---
 
-<div id="AlbumFolder-fingerprint"></div>
+<div id="albumfolder-fingerprint"></div>
 
 ## AlbumFolder.fingerprint
 
@@ -75,7 +75,7 @@ Attributes:
 
 ---
 
-<div id="AlbumFolder-changed_at"></div>
+<div id="albumfolder-changed_at"></div>
 
 ## AlbumFolder.changed_at
 
@@ -91,7 +91,7 @@ Attributes:
 
 ---
 
-<div id="WalkProblem"></div>
+<div id="walkproblem"></div>
 
 ## WalkProblem
 

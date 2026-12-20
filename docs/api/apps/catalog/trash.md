@@ -2,7 +2,7 @@
 
 ---
 
-<div id="TrashError"></div>
+<div id="trasherror"></div>
 
 ## TrashError
 

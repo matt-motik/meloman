@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ReportUserSerializer"></div>
+<div id="reportuserserializer"></div>
 
 ## ReportUserSerializer
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="ReportAlbumSerializer"></div>
+<div id="reportalbumserializer"></div>
 
 ## ReportAlbumSerializer
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="ReportTrackSerializer"></div>
+<div id="reporttrackserializer"></div>
 
 ## ReportTrackSerializer
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="ReportSerializer"></div>
+<div id="reportserializer"></div>
 
 ## ReportSerializer
 
@@ -66,7 +66,7 @@
 
 ---
 
-<div id="ReportCreateSerializer"></div>
+<div id="reportcreateserializer"></div>
 
 ## ReportCreateSerializer
 
@@ -82,7 +82,7 @@
 
 ---
 
-<div id="ReportCreateSerializer-validate"></div>
+<div id="reportcreateserializer-validate"></div>
 
 ## ReportCreateSerializer.validate
 
@@ -98,7 +98,7 @@
 
 ---
 
-<div id="ReportResolveSerializer"></div>
+<div id="reportresolveserializer"></div>
 
 ## ReportResolveSerializer
 

@@ -2,7 +2,7 @@
 
 ---
 
-<div id="TransitionError"></div>
+<div id="transitionerror"></div>
 
 ## TransitionError
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="WrongStatusError"></div>
+<div id="wrongstatuserror"></div>
 
 ## WrongStatusError
 
@@ -34,7 +34,7 @@
 
 ---
 
-<div id="NotAllowedError"></div>
+<div id="notallowederror"></div>
 
 ## NotAllowedError
 
@@ -50,7 +50,7 @@
 
 ---
 
-<div id="NotReadyError"></div>
+<div id="notreadyerror"></div>
 
 ## NotReadyError
 

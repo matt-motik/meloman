@@ -2,7 +2,7 @@
 
 ---
 
-<div id="ReportStatus"></div>
+<div id="reportstatus"></div>
 
 ## ReportStatus
 
@@ -18,7 +18,7 @@
 
 ---
 
-<div id="Report"></div>
+<div id="report"></div>
 
 ## Report
 

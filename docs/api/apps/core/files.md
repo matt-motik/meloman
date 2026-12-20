@@ -2,7 +2,7 @@
 
 ---
 
-<div id="NotEnoughSpaceError"></div>
+<div id="notenoughspaceerror"></div>
 
 ## NotEnoughSpaceError
 
