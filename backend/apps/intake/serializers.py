@@ -642,8 +642,15 @@ class CandidateDetailSerializer(CandidateSerializer):
             "finished_at",
             "resolution_comment",
             "trash_path",
+            "album",
         )
         extra_kwargs = {
+            "album": {
+                "read_only": True,
+                "help_text": (
+                    "ID альбома, которым кандидат стал в коллекции. Пусто, пока кандидат не принят."
+                ),
+            },
             "trash_path": {
                 "read_only": True,
                 "help_text": (
@@ -651,7 +658,7 @@ class CandidateDetailSerializer(CandidateSerializer):
                     "`rejected/Artist - Album`. Пусто, пока кандидат не отклонён, и если "
                     "переносить было нечего."
                 ),
-            }
+            },
         }
 
     @extend_schema_field(ProposalSerializer(many=True))

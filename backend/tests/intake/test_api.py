@@ -302,6 +302,14 @@ class TestCandidateCard:
         assert data["similar_artists"] == []
         assert data["collection_albums"] == []
 
+    def test_accepted_points_to_album(self, listener_api):
+        album = AlbumFactory.create()
+        accepted = CandidateFactory.create(status=CandidateStatus.ACCEPTED, album=album)
+        waiting = CandidateFactory.create()
+
+        assert listener_api.get(f"{CANDIDATES}{accepted.pk}/").json()["album"] == album.pk
+        assert listener_api.get(f"{CANDIDATES}{waiting.pk}/").json()["album"] is None
+
     def test_missing_candidate(self, listener_api):
         response = listener_api.get(f"{CANDIDATES}999999/")
 
