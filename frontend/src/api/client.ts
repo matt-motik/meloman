@@ -46,7 +46,7 @@ export function setSignedOutHandler(handler: () => void) {
 const FALLBACK_DETAIL: Record<number, string> = {
   0: 'Нет связи с сервером',
   400: 'Проверьте введённые данные',
-  401: 'Нужно войти заново',
+  401: 'Сессия истекла, войдите заново',
   403: 'Недостаточно прав',
   404: 'Не найдено',
   409: 'Действие сейчас невозможно',
@@ -149,7 +149,7 @@ async function readBody(response: Response): Promise<unknown> {
   }
 }
 
-// Refresh одноразовый: пока идёт одно обновление, остальные запросы ждут его же.
+// Refresh-токен одноразовый: пока идёт одно обновление, остальные запросы ждут его же.
 let refreshing: Promise<void> | null = null
 
 function refreshTokens(): Promise<void> {
@@ -170,7 +170,7 @@ async function doRefresh(): Promise<void> {
   }
   const body = response ? await readBody(response) : null
   const error = new ApiError(response?.status ?? 401, body)
-  // Сбой сети или сервера — не повод разлогинивать: refresh при этом остался действующим.
+  // Сбой сети или сервера — не повод разлогинивать: refresh-токен при этом остался действующим.
   if (response && response.status >= 500) throw error
   tokens.clear()
   onSignedOut()
@@ -188,7 +188,7 @@ async function request<T>(method: string, path: string, options: Options = {}): 
     sentWith !== null &&
     (body as { code?: string } | null)?.code === 'token_not_valid'
   ) {
-    // Если токен уже сменил другой запрос, обновлять второй раз не нужно: refresh одноразовый.
+    // Токен уже сменил другой запрос: второй раз обновлять не надо, refresh-токен одноразовый.
     if (tokens.access() === sentWith) await refreshTokens()
     response = await send(method, path, options)
     body = await readBody(response)

@@ -5,7 +5,7 @@ import { answerConfirm, confirmState } from '@/composables/useConfirm'
 import Btn from './Btn.vue'
 import Modal from './Modal.vue'
 
-// Закрытие окном (Esc, фон, крестик) — тот же отказ, что и «Отмена»
+// Закрыть окно (Esc, клик по фону, крестик) — то же, что нажать «Отмена»
 const open = computed({
   get: () => confirmState.open,
   set: (value) => {

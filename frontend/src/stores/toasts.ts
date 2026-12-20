@@ -30,8 +30,8 @@ export const useToastsStore = defineStore('toasts', () => {
 
   /**
    * Показывает ошибку API. Бэкенд пишет `detail` по-русски и объясняет причину
-   * (например, кто занял кандидата), поэтому для 403 и 409 берётся он.
-   * Исключение — 401: это английский текст simplejwt.
+   * (например, кто занял кандидата), поэтому показываем его.
+   * Исключение — 401: там английский текст simplejwt.
    */
   function apiError(error: unknown, fallback = 'Не удалось выполнить действие') {
     if (!(error instanceof ApiError)) return err(fallback)
