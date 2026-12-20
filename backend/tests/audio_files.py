@@ -25,12 +25,13 @@ def make_flac(
     sample_rate: int = 44_100,
     bits: int = 16,
     channels: int = 2,
-    picture: bool = False,
+    picture: bool | bytes = False,
     samples: int | None = None,
 ) -> Path:
     """FLAC из одного блока STREAMINFO: длительность есть, звука нет.
 
     Длина задаётся секундами или, если нужно точное число сэмплов, параметром `samples`.
+    Обложка — `picture=True` (заглушка) или байты настоящей картинки.
     """
     total = int(sample_rate * seconds) if samples is None else samples
     packed = (sample_rate << 44) | ((channels - 1) << 41) | ((bits - 1) << 36) | total
@@ -42,7 +43,8 @@ def make_flac(
             audio[key] = value
         if picture:
             cover = Picture()
-            cover.type, cover.mime, cover.data = 3, "image/jpeg", b"\xff\xd8\xff"
+            data = picture if isinstance(picture, bytes) else b"\xff\xd8\xff"
+            cover.type, cover.mime, cover.data = 3, "image/jpeg", data
             audio.add_picture(cover)
         audio.save()
     return path

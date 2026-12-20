@@ -3,6 +3,7 @@ from typing import Any
 
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+from rest_framework.reverse import reverse
 
 from apps.catalog.models import Album, Artist
 from apps.intake.artists import find_in_dictionary, find_similar_artists
@@ -12,14 +13,17 @@ from apps.intake.issues import IssueLevel
 from apps.intake.models import (
     TRACK_FIELDS,
     Candidate,
+    CandidateCover,
     CandidateStatus,
     CandidateTrack,
+    CoverSource,
     DuplicateDecision,
     Proposal,
     ProposalField,
 )
 from apps.intake.selection import (
     ArtistChoice,
+    CoverChoice,
     DuplicateChoice,
     FieldChoice,
     Selection,
@@ -249,6 +253,11 @@ class SelectionSerializer(serializers.Serializer[Any]):
     artist = ArtistChoiceSerializer(
         required=False, allow_null=True, help_text="Исполнитель альбома; null — снять выбор."
     )
+    cover = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        help_text="ID варианта обложки из `covers` карточки; null — без обложки.",
+    )
     duplicate = DuplicateChoiceSerializer(
         required=False,
         allow_null=True,
@@ -317,6 +326,16 @@ class SelectionSerializer(serializers.Serializer[Any]):
             )
         return ArtistChoice(name=name, disambiguation=disambiguation)
 
+    def validate_cover(self, value: int | None) -> CoverChoice:
+        """Обложка — один из вариантов этого кандидата."""
+        if value is None:
+            return CoverChoice()
+        candidate: Candidate = self.context["candidate"]
+        cover = candidate.covers.filter(pk=value).first()
+        if cover is None:
+            raise serializers.ValidationError("У кандидата нет такой обложки.")
+        return CoverChoice(cover)
+
     def validate_duplicate(self, value: dict[str, Any] | None) -> DuplicateChoice:
         """Альбом решения — из коллекции, не из корзины."""
         if value is None:
@@ -345,6 +364,7 @@ class SelectionSerializer(serializers.Serializer[Any]):
         return Selection(
             fields=data.get("fields", []),
             artist=data.get("artist"),
+            cover=data.get("cover"),
             duplicate=data.get("duplicate"),
         )
 
@@ -481,6 +501,52 @@ class CollectionAlbumSerializer(serializers.Serializer[Any]):
     same_release = serializers.BooleanField(help_text="Тот же релиз MusicBrainz, что отмечен.")
 
 
+class CandidateCoverSerializer(serializers.ModelSerializer[CandidateCover]):
+    """Вариант обложки альбома."""
+
+    preview_url = serializers.SerializerMethodField(
+        help_text=(
+            "Картинка для показа: у Cover Art Archive — его адрес, у остальных — метод "
+            "просмотра обложки (для него нужен токен, как и для остальных методов)."
+        )
+    )
+
+    class Meta:
+        model = CandidateCover
+        fields = (
+            "id",
+            "source",
+            "path",
+            "width",
+            "height",
+            "file_size",
+            "is_selected",
+            "preview_url",
+        )
+        extra_kwargs = {
+            "source": {
+                "help_text": "Откуда обложка: папка альбома, теги трека или Cover Art Archive."
+            },
+            "path": {
+                "help_text": "Картинка или трек относительно Incoming; у Cover Art Archive пусто."
+            },
+            "width": {"help_text": "Ширина, px; у Cover Art Archive неизвестна."},
+            "height": {"help_text": "Высота, px; у Cover Art Archive неизвестна."},
+            "file_size": {"help_text": "Размер файла, байт; у Cover Art Archive неизвестен."},
+            "is_selected": {"help_text": "Эта обложка выбрана для альбома."},
+        }
+
+    def get_preview_url(self, cover: CandidateCover) -> str:
+        """Адрес картинки для показа."""
+        if cover.source == CoverSource.COVERARTARCHIVE:
+            return cover.preview_url
+        return reverse(
+            "candidate-cover",
+            kwargs={"pk": cover.candidate_id, "cover_id": cover.pk},
+            request=self.context["request"],
+        )
+
+
 class CandidateDetailSerializer(CandidateSerializer):
     """Карточка кандидата: всё, что нужно принимающему для решения.
 
@@ -491,6 +557,13 @@ class CandidateDetailSerializer(CandidateSerializer):
     parse_errors = IssueSerializer(many=True)
     proposals = serializers.SerializerMethodField(help_text="Варианты полей альбома.")
     tracks = CandidateTrackSerializer(many=True)
+    covers = CandidateCoverSerializer(
+        many=True,
+        help_text=(
+            "Варианты обложки: картинки в папке альбома, в тегах треков и обложка издания "
+            "из Cover Art Archive. Выбрана не больше чем одна."
+        ),
+    )
     musicbrainz_releases = ReleaseVariantSerializer(many=True)
     similar_artists = serializers.SerializerMethodField()
     collection_albums = serializers.SerializerMethodField()
@@ -513,6 +586,7 @@ class CandidateDetailSerializer(CandidateSerializer):
             "parse_errors",
             "proposals",
             "tracks",
+            "covers",
             "musicbrainz_releases",
             "musicbrainz_release_id",
             "musicbrainz_release_chosen",

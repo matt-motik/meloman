@@ -6,8 +6,10 @@ from apps.audit.models import JournalAction, JournalEntry
 from apps.catalog.models import AudioFormat
 from apps.intake import workflow
 from apps.intake.models import (
+    NO_COVER,
     Candidate,
     CandidateStatus,
+    CoverSource,
     DuplicateDecision,
     Proposal,
     ProposalField,
@@ -19,6 +21,7 @@ from tests.factories import (
     AlbumFactory,
     ArtistAliasFactory,
     ArtistFactory,
+    CandidateCoverFactory,
     CandidateFactory,
     CandidateTrackFactory,
     ProposalFactory,
@@ -577,6 +580,113 @@ class TestDuplicate:
         candidate.refresh_from_db()
         assert candidate.duplicate_decision == ""
         assert edits().get().message == "Похожий альбом: «Отклонить» → решения нет."
+
+
+class TestCover:
+    @pytest.fixture
+    def folder(self, candidate):
+        return CandidateCoverFactory.create(
+            candidate=candidate, path="Album/cover.jpg", is_selected=True
+        )
+
+    @pytest.fixture
+    def archive(self, candidate):
+        return CandidateCoverFactory.create(
+            candidate=candidate,
+            source=CoverSource.COVERARTARCHIVE,
+            path="",
+            url="https://coverartarchive.org/release/x/1-1200.jpg",
+            preview_url="https://coverartarchive.org/release/x/1-500.jpg",
+        )
+
+    @pytest.fixture
+    def embedded(self, candidate):
+        return CandidateCoverFactory.create(
+            candidate=candidate, source=CoverSource.EMBEDDED, path="Album/01 - Track.flac"
+        )
+
+    def test_choose_variant(self, candidate, put, folder, archive):
+        response = put(candidate, {"cover": archive.pk})
+
+        assert response.status_code == status.HTTP_200_OK
+        folder.refresh_from_db()
+        archive.refresh_from_db()
+        assert (folder.is_selected, archive.is_selected) == (False, True)
+        candidate.refresh_from_db()
+        assert candidate.cover_choice == "coverartarchive"
+        cards = {cover["id"]: cover for cover in response.json()["covers"]}
+        assert cards[archive.pk]["is_selected"]
+        assert not cards[folder.pk]["is_selected"]
+        entry = edits().get()
+        assert entry.message == "Обложка: из папки «cover.jpg» → Cover Art Archive."
+        assert entry.details == {
+            "field": "cover",
+            "before": "из папки «cover.jpg»",
+            "after": "Cover Art Archive",
+        }
+
+    def test_choose_embedded(self, candidate, put, embedded):
+        put(candidate, {"cover": embedded.pk})
+
+        candidate.refresh_from_db()
+        assert candidate.cover_choice == f"embedded:{embedded.path}"
+        assert edits().get().message == "Обложка: без обложки → из тегов «01 - Track.flac»."
+
+    def test_null_means_no_cover(self, candidate, put, folder):
+        response = put(candidate, {"cover": None})
+
+        assert response.status_code == status.HTTP_200_OK
+        folder.refresh_from_db()
+        assert not folder.is_selected
+        candidate.refresh_from_db()
+        assert candidate.cover_choice == NO_COVER
+        assert edits().get().message == "Обложка: из папки «cover.jpg» → без обложки."
+
+    def test_same_choice_twice_writes_journal_once(self, candidate, put, folder, archive):
+        put(candidate, {"cover": archive.pk})
+        put(candidate, {"cover": archive.pk})
+
+        assert edits().count() == 1
+
+    def test_confirming_marked_cover_remembers_it(self, candidate, put, folder):
+        # Обложку отметил разбор. Человек с ней согласился — повторный разбор её не меняет.
+        response = put(candidate, {"cover": folder.pk})
+
+        assert response.status_code == status.HTTP_200_OK
+        candidate.refresh_from_db()
+        assert candidate.cover_choice == f"folder:{folder.path}"
+        assert not edits().exists()
+
+    def test_absent_item_leaves_choice(self, candidate, put, folder, archive):
+        put(candidate, {"cover": archive.pk})
+
+        put(candidate, {"fields": []})
+
+        archive.refresh_from_db()
+        assert archive.is_selected
+        candidate.refresh_from_db()
+        assert candidate.cover_choice == "coverartarchive"
+        assert edits().count() == 1
+
+    def test_cover_of_other_candidate(self, candidate, put, folder):
+        foreign = CandidateCoverFactory.create()
+
+        response = put(candidate, {"cover": foreign.pk})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.json() == {"cover": ["У кандидата нет такой обложки."]}
+        folder.refresh_from_db()
+        assert folder.is_selected
+        assert not edits().exists()
+
+    def test_not_a_number(self, candidate, put):
+        response = put(candidate, {"cover": "cover.jpg"})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "cover" in response.json()
+
+    def test_candidate_without_covers(self, candidate, put):
+        assert put(candidate, {"fields": []}).json()["covers"] == []
 
 
 class TestAccess:

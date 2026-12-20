@@ -7,6 +7,7 @@ ID3 (MP3, AIFF, DSF, DFF, WAV), атомы MP4 (M4A), APEv2 (APE, WavPack). Зд
 `labelno`, `year`) приводятся к одному ключу, остальные ключи сохраняются как есть.
 """
 
+import base64
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,7 +18,7 @@ from mutagen.aiff import AIFF
 from mutagen.apev2 import APEv2
 from mutagen.dsdiff import DSDIFF
 from mutagen.dsf import DSF
-from mutagen.flac import FLAC
+from mutagen.flac import FLAC, Picture
 from mutagen.id3 import ID3
 from mutagen.monkeysaudio import MonkeysAudio
 from mutagen.mp3 import MP3
@@ -108,6 +109,8 @@ MP4_FREEFORM = "----:com.apple.iTunes:"
 # Эти теги несут не текст, а данные: обложку и CUE разбирают отдельно.
 PICTURE_KEYS = frozenset({"metadata_block_picture", "coverart", "cover art (front)"})
 CUE_KEY = "cuesheet"
+# Тип картинки в ID3 и FLAC: 3 — лицевая сторона обложки.
+FRONT_COVER = 3
 
 
 class AudioReadError(Exception):
@@ -180,6 +183,23 @@ def read_audio(path: Path) -> AudioFile:
         has_picture=has_picture or bool(getattr(audio, "pictures", None)),
         cue=cue,
     )
+
+
+def read_picture(path: Path) -> bytes | None:
+    """Читает обложку из тегов файла: отмеченную как лицевую, а если её нет — первую.
+
+    Args:
+        path: Путь к файлу.
+
+    Returns:
+        Байты картинки или None, если в файле обложки нет.
+
+    Raises:
+        AudioReadError: Файл повреждён, недоступен или это не поддерживаемый формат.
+    """
+    pictures = _pictures(open_audio(path))
+    front = next((data for kind, data in pictures if kind == FRONT_COVER), None)
+    return front or (pictures[0][1] if pictures else None)
 
 
 def open_audio(path: Path) -> Any:
@@ -336,3 +356,28 @@ def _ape_tags(tags: APEv2) -> tuple[list[tuple[str, str]], bool]:
             # Несколько значений APE хранит через нулевой байт.
             raw.extend((key, text) for text in value)
     return raw, has_picture
+
+
+def _pictures(audio: Any) -> list[tuple[int, bytes]]:
+    """Картинки файла по порядку: тип и содержимое.
+
+    У MP4 и APE типа картинки нет — всё, что в них лежит под обложку, считается лицевой.
+    """
+    if isinstance(audio, FLAC):
+        return [(picture.type, picture.data) for picture in audio.pictures]
+    tags = audio.tags
+    if tags is None:
+        return []
+    if isinstance(tags, ID3):
+        return [(frame.type, frame.data) for frame in tags.getall("APIC")]
+    if isinstance(tags, MP4Tags):
+        return [(FRONT_COVER, bytes(cover)) for cover in tags.get("covr", [])]
+    if isinstance(tags, APEv2):
+        # Значение APE — имя файла, нулевой байт и сама картинка.
+        return [
+            (FRONT_COVER, value.value.partition(b"\0")[2])
+            for key, value in tags.items()
+            if key.lower() == "cover art (front)"
+        ]
+    pictures = (Picture(base64.b64decode(text)) for text in tags.get("metadata_block_picture", []))
+    return [(picture.type, picture.data) for picture in pictures]

@@ -14,6 +14,7 @@ from config.celery import app as celery_app
 from tests.factories import UserFactory
 
 MUSICBRAINZ_URL = "https://musicbrainz.test/ws/2/"
+COVERART_URL = "https://coverart.test/"
 MUSICBRAINZ_FIXTURES = Path(__file__).parent / "fixtures" / "musicbrainz"
 
 # Задачи в тестах выполняются сразу, без брокера: Redis тестам не нужен,
@@ -49,6 +50,25 @@ def musicbrainz_json(name: str) -> dict:
     return data
 
 
+def coverart_json(release_id: str, *, front: bool = True) -> dict:
+    """Ответ Cover Art Archive: задняя сторона и, если `front`, лицевая. Адреса — по http."""
+    base = f"http://coverartarchive.org/release/{release_id}"
+
+    def image(number: int, kind: str) -> dict:
+        return {
+            "types": [kind],
+            "front": kind == "Front",
+            "back": kind == "Back",
+            "image": f"{base}/{number}.jpg",
+            "thumbnails": {size: f"{base}/{number}-{size}.jpg" for size in ("250", "500", "1200")},
+        }
+
+    images = [image(2, "Back")]
+    if front:
+        images.append(image(1, "Front"))
+    return {"images": images, "release": f"https://musicbrainz.org/release/{release_id}"}
+
+
 @pytest.fixture
 def mb_sleep(mocker):
     """Подмена паузы клиента: ожидание очереди «проходит» мгновенно."""
@@ -60,14 +80,32 @@ def mb_sleep(mocker):
 
 
 @pytest.fixture
-def musicbrainz(settings, mb_sleep):
+def coverart(settings):
+    """Cover Art Archive: ответы подменяются, `coverart.get("release/<MBID>/").respond(...)`.
+
+    Сам по себе MusicBrainz не включает, а без него архив и не спрашивают. Запрос, для
+    которого ответ не задан, падает — в сеть тесты не ходят.
+    """
+    settings.COVERART_URL = COVERART_URL
+    with respx.mock(base_url=COVERART_URL, assert_all_called=False) as router:
+        yield router
+
+
+@pytest.fixture
+def musicbrainz(settings, mb_sleep, coverart):
     """MusicBrainz включён, ответы подменяются: `musicbrainz.get("release/").respond(...)`.
 
-    Запрос, для которого ответ не задан, падает — в сеть тесты не ходят.
+    Запрос, для которого ответ не задан, падает — в сеть тесты не ходят. Исключение —
+    Cover Art Archive: пока тест не задал ответ через `coverart`, у издания обложки нет.
     """
     settings.MUSICBRAINZ_ENABLED = True
     settings.MUSICBRAINZ_URL = MUSICBRAINZ_URL
-    with respx.mock(base_url=MUSICBRAINZ_URL, assert_all_called=False) as router:
+    # Запасной ответ запускается последним: ответы теста из `coverart` проверяются раньше.
+    with (
+        respx.mock(base_url=MUSICBRAINZ_URL, assert_all_called=False) as router,
+        respx.mock(base_url=COVERART_URL, assert_all_called=False) as no_covers,
+    ):
+        no_covers.get(path__startswith="/release/").respond(404)
         yield router
 
 

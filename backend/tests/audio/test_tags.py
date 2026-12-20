@@ -1,10 +1,14 @@
+import base64
+
 import pytest
 from mutagen.apev2 import BINARY, APEValue
+from mutagen.flac import FLAC, Picture
+from mutagen.id3 import APIC, ID3
 from mutagen.mp4 import MP4Cover, MP4FreeForm
 
-from apps.audio.tags import AudioReadError, normalize, read_audio, split_number
+from apps.audio.tags import AudioReadError, normalize, read_audio, read_picture, split_number
 from apps.catalog.models import AudioFormat, quality_label
-from tests.audio_files import make_dff, make_dsf, make_flac, make_wav
+from tests.audio_files import make_ape, make_dff, make_dsf, make_flac, make_wav
 
 
 def quality(audio) -> str:
@@ -324,3 +328,85 @@ class TestNormalize:
 )
 def test_split_number(value, expected):
     assert split_number(value) == expected
+
+
+FRONT = b"front picture"
+BACK = b"back picture"
+OTHER = b"other picture"
+
+
+def picture_block(kind: int, data: bytes) -> Picture:
+    picture = Picture()
+    picture.type, picture.mime, picture.data = kind, "image/jpeg", data
+    return picture
+
+
+class TestReadPicture:
+    def test_flac_prefers_front_cover(self, tmp_path):
+        path = make_flac(tmp_path / "01.flac")
+        audio = FLAC(path)
+        audio.add_picture(picture_block(4, BACK))
+        audio.add_picture(picture_block(3, FRONT))
+        audio.save()
+
+        assert read_picture(path) == FRONT
+
+    def test_flac_without_front_takes_first(self, tmp_path):
+        path = make_flac(tmp_path / "01.flac")
+        audio = FLAC(path)
+        audio.add_picture(picture_block(4, BACK))
+        audio.add_picture(picture_block(0, OTHER))
+        audio.save()
+
+        assert read_picture(path) == BACK
+
+    def test_flac_without_picture(self, tmp_path):
+        assert read_picture(make_flac(tmp_path / "01.flac", {"ARTIST": "Queen"})) is None
+
+    def test_vorbis_comment_picture_is_not_read(self, tmp_path):
+        # Старая запись COVERART у FLAC — в тегах, а не блоком: её только отмечаем как обложку.
+        assert read_picture(make_flac(tmp_path / "01.flac", {"COVERART": "/9j/4AAQ"})) is None
+
+    def test_ogg(self, encoded):
+        block = base64.b64encode(picture_block(3, FRONT).write()).decode()
+
+        assert read_picture(encoded("ogg", {"METADATA_BLOCK_PICTURE": block})) == FRONT
+
+    def test_ogg_without_picture(self, encoded):
+        assert read_picture(encoded("ogg", {"title": "Song"})) is None
+
+    def test_mp3(self, encoded):
+        assert read_picture(encoded("mp3", {"APIC": FRONT})) == FRONT
+
+    def test_mp3_prefers_front_cover(self, encoded):
+        path = encoded("mp3", {"TPE1": "Queen"})
+        tags = ID3(path)
+        tags.add(APIC(type=4, desc="back", mime="image/jpeg", data=BACK))
+        tags.add(APIC(type=3, desc="front", mime="image/jpeg", data=FRONT))
+        tags.save()
+
+        assert read_picture(path) == FRONT
+
+    def test_m4a(self, encoded):
+        assert read_picture(encoded("aac", {"covr": [MP4Cover(FRONT), MP4Cover(OTHER)]})) == FRONT
+
+    def test_apev2(self, encoded):
+        cover = APEValue(b"cover.jpg\x00" + FRONT, BINARY)
+
+        assert read_picture(encoded("wv", {"Cover Art (Front)": cover})) == FRONT
+
+    def test_apev2_ignores_other_binary_values(self, encoded):
+        back = APEValue(b"back.jpg\x00" + BACK, BINARY)
+
+        assert read_picture(encoded("wv", {"Cover Art (Back)": back})) is None
+
+    def test_file_without_tags(self, tmp_path):
+        assert read_picture(make_wav(tmp_path / "01.wav")) is None
+        assert read_picture(make_ape(tmp_path / "01.ape")) is None
+
+    def test_not_audio(self, tmp_path):
+        path = tmp_path / "notes.txt"
+        path.write_text("не музыка")
+
+        with pytest.raises(AudioReadError):
+            read_picture(path)

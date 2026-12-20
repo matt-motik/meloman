@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from apps.intake.models import Candidate, CandidateTrack, Proposal
+from apps.intake.models import Candidate, CandidateCover, CandidateTrack, Proposal
 
 
 class CandidateTrackInline(admin.TabularInline):
@@ -24,6 +24,15 @@ class ProposalInline(admin.TabularInline):
         "is_selected",
     )
     raw_id_fields = ("track",)
+
+
+class CandidateCoverInline(admin.TabularInline):
+    model = CandidateCover
+    extra = 0
+    fields = ("source", "path", "url", "width", "height", "file_size", "is_selected")
+    readonly_fields = fields
+    can_delete = False
+    max_num = 0
 
 
 @admin.register(Candidate)
@@ -57,7 +66,7 @@ class CandidateAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
-    inlines = (CandidateTrackInline, ProposalInline)
+    inlines = (CandidateTrackInline, ProposalInline, CandidateCoverInline)
 
 
 @admin.register(CandidateTrack)

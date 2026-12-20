@@ -10,10 +10,11 @@
 2. Определить кодировку тегов по всему альбому и исправить «кракозябры».
 3. Собрать треки: по одному на файл или на трек CUE.
 4. Собрать варианты полей альбома и треков, в том числе из MusicBrainz.
-5. Сохранить треки, предложения и итог — одной транзакцией.
+5. Собрать варианты обложки: картинки папки и тегов, обложка издания из Cover Art Archive.
+6. Сохранить треки, предложения, обложки и итог — одной транзакцией.
 
-Шаги 1–4 только читают: файлы, сеть и немного базы. Транзакция открывается
-лишь на запись, чтобы не держать её, пока идёт чтение диска и ответ MusicBrainz.
+Шаги 1–5 только читают: файлы, сеть и немного базы. Транзакция открывается
+лишь на запись, чтобы не держать её, пока идёт чтение диска и ответы MusicBrainz.
 """
 
 import logging
@@ -51,10 +52,17 @@ from apps.catalog.quality import QualityItem, album_quality
 from apps.core.models import ServiceSettings
 from apps.intake.artists import artist_key, find_in_dictionary, style_artist, style_title
 from apps.intake.collection import albums_like
+from apps.intake.covers import (
+    archive_cover,
+    find_embedded_covers,
+    find_folder_covers,
+    save_covers,
+)
 from apps.intake.incoming import DISC_SIBLING_RE, AlbumFolder, find_album
 from apps.intake.issues import Issue, IssueCode, IssueLevel, error, has_errors, warning
 from apps.intake.models import (
     Candidate,
+    CandidateCover,
     CandidateStatus,
     CandidateTrack,
     Proposal,
@@ -63,6 +71,7 @@ from apps.intake.models import (
     parse_as_is_key,
 )
 from apps.intake.releases import EDITION_FIELDS, look_up, look_up_chosen, release_values
+from apps.integrations.coverart import CoverArtError, front_cover
 from apps.integrations.musicbrainz import MusicBrainzError
 
 logger = logging.getLogger(__name__)
@@ -179,6 +188,7 @@ class _Analysis:
     releases: list[dict[str, Any]] = field(default_factory=list)
     release_id: str | None = None
     release_chosen: bool = False
+    covers: list[CandidateCover] = field(default_factory=list)
     genres: dict[str, str] = field(default_factory=dict)
     similar_album_id: int | None = None
 
@@ -310,6 +320,7 @@ def _collect(path: str, kept_release: _KeptRelease | None = None) -> _Analysis |
     _album_variants(analysis)
     _track_variants(analysis)
     _musicbrainz_variants(analysis)
+    _cover_variants(root, analysis)
     analysis.similar_album_id = _similar_album(analysis)
     return analysis
 
@@ -690,6 +701,33 @@ def _musicbrainz_variants(analysis: _Analysis) -> None:
         analysis.add(ProposalField.TRACK_TITLE, source, title, confidence, track=index)
 
 
+def _cover_variants(root: Path, analysis: _Analysis) -> None:
+    """Варианты обложки: картинки папки и тегов и обложка отмеченного издания.
+
+    Недоступность Cover Art Archive разбор не останавливает: остальные варианты остаются.
+    """
+    with_picture = [t.file.path for t in analysis.tracks if t.file.audio.has_picture]
+    analysis.covers = [
+        *find_folder_covers(root, analysis.album),
+        *find_embedded_covers(root, list(dict.fromkeys(with_picture))),
+    ]
+    if analysis.release_id is None:
+        return
+    try:
+        found = front_cover(analysis.release_id)
+    except CoverArtError as e:
+        analysis.issues.append(
+            warning(
+                IssueCode.COVERART_UNAVAILABLE,
+                f"{e} Обложка издания не добавлена — разберите заново позже.",
+                analysis.album.path,
+            )
+        )
+        return
+    if found is not None:
+        analysis.covers.append(archive_cover(found))
+
+
 def _similar_album(analysis: _Analysis) -> int | None:
     """Самый похожий альбом коллекции — для фильтра очереди «уже есть в коллекции».
 
@@ -805,6 +843,8 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
         for v in analysis.variants
     ]
     Proposal.objects.bulk_create(proposals)
+    if lost_cover := save_covers(candidate, analysis.covers):
+        analysis.issues.append(lost_cover)
 
     # Достоверность и «обнаружено» — по тому, что нашёл разбор, а не по выбору человека.
     best = {(v.field, v.track): v for v in best_variants}
