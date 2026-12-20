@@ -6,7 +6,7 @@ from typing import Any, cast, override
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Prefetch, QuerySet
-from django.http import Http404, HttpResponse, HttpResponseBase, HttpResponseRedirect
+from django.http import Http404, HttpResponse, HttpResponseBase
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -30,27 +30,24 @@ from apps.audit.serializers import JournalEntrySerializer
 from apps.core.models import ServiceSettings
 from apps.core.openapi import (
     BAD_LINK,
+    BAD_PICTURE_LINK,
     MESSAGE,
     NOT_PLAYABLE,
     SIGN,
     audio_delivery,
     field_errors,
     forbidden,
+    picture_sign,
 )
 from apps.core.pagination import PageNumberPagination
 from apps.core.permissions import HasPermissions, ModelPermissions
+from apps.core.pictures import cacheable, check_picture_sign
 from apps.intake import workflow
 from apps.intake.covers import preview_jpeg
 from apps.intake.filters import CandidateFilter
 from apps.intake.incoming import AUDIO_EXTENSIONS
 from apps.intake.issues import ISSUE_DESCRIPTIONS
-from apps.intake.models import (
-    CLOSED_STATUSES,
-    Candidate,
-    CandidateStatus,
-    CandidateTrack,
-    CoverSource,
-)
+from apps.intake.models import CLOSED_STATUSES, Candidate, CandidateStatus, CandidateTrack
 from apps.intake.releases import choose_release, search_title
 from apps.intake.selection import save_selection
 from apps.intake.serializers import (
@@ -251,7 +248,6 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         "reject": ("intake.finish_candidate",),
         "accept": ("intake.finish_candidate",),
         "history": ("intake.view_candidate",),
-        "cover": ("intake.view_candidate",),
     }
     filterset_class = CandidateFilter
     search_fields = ("detected_artist", "detected_album", "path")
@@ -682,43 +678,50 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
     @extend_schema(
         summary="Обложка кандидата",
         description=(
-            "Картинка варианта обложки из `covers` карточки. Для картинки из папки или "
-            "из тегов трека — JPEG не больше 500 px по длинной стороне, для Cover Art "
-            "Archive — перенаправление на его картинку. Доступно всем, кто видит Входящие."
+            "Картинка варианта обложки из `covers` карточки: из папки альбома или из тегов "
+            "трека, JPEG не больше 500 px по длинной стороне. Токен не нужен: ссылку берут "
+            "из `preview_url` варианта. Подпись без срока и не привязана к пользователю; ссылка "
+            "меняется вместе с файлом, поэтому браузер хранит картинку у себя "
+            "(`Cache-Control: private, max-age=31536000`). У обложки из Cover Art Archive "
+            "`preview_url` — его собственный адрес, сюда она не приходит."
         ),
         parameters=[
+            picture_sign("`preview_url` варианта обложки"),
             OpenApiParameter(
                 "cover_id",
                 OpenApiTypes.INT,
                 OpenApiParameter.PATH,
                 description="ID варианта из `covers` карточки.",
-            )
+            ),
         ],
         responses={
             (200, "image/jpeg"): OpenApiResponse(
                 OpenApiTypes.BINARY, description="Уменьшенная картинка обложки."
             ),
-            302: OpenApiResponse(description="Обложка из Cover Art Archive: адрес в `Location`."),
-            401: NO_TOKEN,
-            403: NO_VIEW_RIGHT,
+            403: BAD_PICTURE_LINK,
             404: OpenApiResponse(
                 description="Кандидата или варианта нет, файл пропал или картинка не читается."
             ),
         },
     )
-    @action(detail=True, methods=["get"], url_path=r"covers/(?P<cover_id>[0-9]+)")
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"covers/(?P<cover_id>[0-9]+)",
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
     def cover(self, request: Request, pk: str, cover_id: str) -> HttpResponse:
-        """Отдаёт картинку варианта обложки."""
+        """Отдаёт картинку варианта обложки, если подпись в ссылке верна."""
+        check_picture_sign(request)
         candidate = self.get_object()
         cover = candidate.covers.filter(pk=cover_id).first()
         if cover is None:
             raise Http404
-        if cover.source == CoverSource.COVERARTARCHIVE:
-            return HttpResponseRedirect(cover.preview_url)
         image = preview_jpeg(cover)
         if image is None:
             raise Http404
-        return HttpResponse(image, content_type="image/jpeg")
+        return cacheable(HttpResponse(image, content_type="image/jpeg"))
 
     @extend_schema(
         summary="Прослушать трек кандидата",

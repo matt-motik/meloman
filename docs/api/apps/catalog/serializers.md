@@ -50,6 +50,54 @@
 
 ---
 
+<div id="coverlinksserializer"></div>
+
+## CoverLinksSerializer
+
+**Тип:** class
+
+**Кратко:** Ссылки на обложку альбома: общая часть всех его описаний.
+
+### Полная документация
+
+```text
+Ссылки на обложку альбома: общая часть всех его описаний.
+```
+
+---
+
+<div id="coverlinksserializer-get_cover_url"></div>
+
+## CoverLinksSerializer.get_cover_url
+
+**Тип:** method
+
+**Кратко:** Ссылка на обложку целиком.
+
+### Полная документация
+
+```text
+Ссылка на обложку целиком.
+```
+
+---
+
+<div id="coverlinksserializer-get_thumb_url"></div>
+
+## CoverLinksSerializer.get_thumb_url
+
+**Тип:** method
+
+**Кратко:** Ссылка на миниатюру обложки.
+
+### Полная документация
+
+```text
+Ссылка на миниатюру обложки.
+```
+
+---
+
 <div id="albumserializer"></div>
 
 ## AlbumSerializer

@@ -8,6 +8,7 @@ from rest_framework import serializers
 
 from apps.audio.preview import audio_url
 from apps.catalog.artists import merge_problems
+from apps.catalog.covers import cover_link
 from apps.catalog.files import layout_problems
 from apps.catalog.models import Album, Artist, ArtistAlias, Track
 
@@ -35,7 +36,34 @@ class AlbumRefSerializer(serializers.Serializer[Any]):
     artist = AlbumArtistSerializer()
 
 
-class AlbumSerializer(serializers.ModelSerializer[Album]):
+class CoverLinksSerializer(serializers.ModelSerializer[Album]):
+    """Ссылки на обложку альбома: общая часть всех его описаний."""
+
+    cover_url = serializers.SerializerMethodField(
+        help_text=(
+            "Обложка целиком, как лежит в папке альбома. Ссылка открывается в `<img>` без токена "
+            "и не меняется, пока обложка та же. Пусто, если обложки нет."
+        )
+    )
+    thumb_url = serializers.SerializerMethodField(
+        help_text=(
+            "Миниатюра обложки, до 300 px по длинной стороне, для сетки и списков. "
+            "Ссылка такая же, как у `cover_url`. Пусто, если обложки нет."
+        )
+    )
+
+    @extend_schema_field(serializers.URLField(allow_null=True))
+    def get_cover_url(self, album: Album) -> str | None:
+        """Ссылка на обложку целиком."""
+        return cover_link(self.context["request"], album, "album-cover")
+
+    @extend_schema_field(serializers.URLField(allow_null=True))
+    def get_thumb_url(self, album: Album) -> str | None:
+        """Ссылка на миниатюру обложки."""
+        return cover_link(self.context["request"], album, "album-thumb")
+
+
+class AlbumSerializer(CoverLinksSerializer):
     """Альбом в списке медиатеки."""
 
     artist = AlbumArtistSerializer(help_text="Исполнитель альбома.")
@@ -52,7 +80,8 @@ class AlbumSerializer(serializers.ModelSerializer[Album]):
             "edition",
             "quality",
             "track_count",
-            "has_cover",
+            "cover_url",
+            "thumb_url",
             "created_at",
         )
 
@@ -277,12 +306,12 @@ class ArtistAliasSerializer(serializers.ModelSerializer[ArtistAlias]):
         fields = ("id", "name")
 
 
-class ArtistAlbumSerializer(serializers.ModelSerializer[Album]):
+class ArtistAlbumSerializer(CoverLinksSerializer):
     """Альбом исполнителя в его карточке."""
 
     class Meta:
         model = Album
-        fields = ("id", "title", "year", "edition", "quality", "has_cover")
+        fields = ("id", "title", "year", "edition", "quality", "cover_url", "thumb_url")
 
 
 class ArtistDetailSerializer(ArtistSerializer):

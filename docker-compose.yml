@@ -1,7 +1,7 @@
 # Весь сервис одной командой: docker compose up -d
 # Переменные берутся из .env рядом с этим файлом, шаблон — .env.template.
-# Локально образ собирается из исходников: docker compose up -d --build
-# На NAS скачивается готовый: docker compose pull && docker compose up -d
+# Локально образы собираются из исходников: docker compose up -d --build
+# На NAS скачиваются готовые: docker compose pull && docker compose up -d
 
 # Общее для web, worker и beat: один образ, разные команды.
 x-backend: &backend
@@ -73,12 +73,12 @@ services:
     mem_limit: 256m
 
   nginx:
-    image: nginx:alpine
+    image: ghcr.io/matt-motik/meloman-web:${IMAGE_TAG:-latest}
+    build: ./frontend
     restart: unless-stopped
     ports:
       - "${HTTP_PORT:-8090}:80"
     volumes:
-      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - static:/static:ro
       - ${MUSIC_ROOT}:/music:ro
     depends_on:

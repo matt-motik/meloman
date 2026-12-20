@@ -1,0 +1,357 @@
+@import '@fontsource/oswald/latin-500.css';
+@import '@fontsource/oswald/cyrillic-500.css';
+@import '@fontsource/oswald/latin-600.css';
+@import '@fontsource/oswald/cyrillic-600.css';
+@import '@fontsource/manrope/latin-400.css';
+@import '@fontsource/manrope/cyrillic-400.css';
+@import '@fontsource/manrope/latin-500.css';
+@import '@fontsource/manrope/cyrillic-500.css';
+@import '@fontsource/manrope/latin-600.css';
+@import '@fontsource/manrope/cyrillic-600.css';
+@import '@fontsource/manrope/latin-700.css';
+@import '@fontsource/manrope/cyrillic-700.css';
+@import '@fontsource/manrope/latin-800.css';
+@import '@fontsource/manrope/cyrillic-800.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/cyrillic-400.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+@import '@fontsource/jetbrains-mono/cyrillic-500.css';
+@import 'tailwindcss';
+
+@theme {
+  --font-display: 'Oswald', 'Manrope', sans-serif;
+  --font-body: 'Manrope', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --color-bg: #f2f0ea;
+  --color-card: #ffffff;
+  --color-soft: #f8f6f1;
+  --color-ink: #17150f;
+  --color-sub: #4c4841;
+  --color-mut: #8b8578;
+  --color-faint: #b9b3a5;
+  --color-line: #e6e2d8;
+  --color-line2: #d6d1c4;
+  --color-brand: #ff5500;
+  --color-brand2: #ff7a33;
+  --color-deep: #d94800;
+  --color-wave: #dcd7c9;
+  --color-wave2: #c2bcab;
+  --color-ok: #23a455;
+  --color-err: #e23b2e;
+  --color-info: #2e7fc2;
+
+  /* Текст в бейджах и мелкие подписи: чуть темнее основных цветов, чтобы читались */
+  --color-brand-ink: #c24100;
+  --color-ok-ink: #1a7f42;
+  --color-info-ink: #24669c;
+  --color-err-ink: #c42d21;
+  --color-mut-ink: #5f5a50;
+}
+
+/* Базовые правила лежат в слое base, чтобы утилиты Tailwind (hscroll, scrollbar-none) их перекрывали */
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: rgba(255, 85, 0, 0.22);
+  }
+
+  button:not(:disabled),
+  [role='button'] {
+    cursor: pointer;
+  }
+
+  /* ---------- прокрутка ---------- */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cfc9ba transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #d3cdbf;
+    border-radius: 8px;
+    border: 3px solid var(--color-bg);
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  /* ---------- фокус и ТВ ---------- */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  /* ТВ: тот же интерфейс крупнее, рамка фокуса заметнее — ходить с пульта */
+  @media (min-width: 1536px) {
+    html {
+      zoom: 1.25;
+    }
+    :focus-visible {
+      outline-width: 4px;
+      outline-offset: 3px;
+    }
+  }
+}
+
+/* Высота экрана без учёта увеличения: иначе страница входа на ТВ длиннее окна */
+.min-h-app {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+@media (min-width: 1536px) {
+  .min-h-app {
+    min-height: calc(100vh / 1.25);
+    min-height: calc(100dvh / 1.25);
+  }
+}
+
+/* ---------- фон ---------- */
+.bg-ambient {
+  background:
+    radial-gradient(1100px 480px at 78% -8%, rgba(255, 85, 0, 0.075), transparent 62%),
+    radial-gradient(900px 520px at -10% 108%, rgba(255, 85, 0, 0.045), transparent 55%),
+    radial-gradient(700px 380px at 30% -10%, rgba(46, 127, 194, 0.035), transparent 60%);
+}
+
+/* ---------- движение ---------- */
+@keyframes pagein {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pagein {
+  animation: pagein 0.4s cubic-bezier(0.22, 0.8, 0.36, 1) both;
+}
+
+@keyframes toastin {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+.toastin {
+  animation: toastin 0.32s cubic-bezier(0.22, 0.8, 0.36, 1) both;
+}
+
+@keyframes spin360 {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin {
+  animation: spin360 0.9s linear infinite;
+}
+
+@keyframes barflow {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 28px 0;
+  }
+}
+.bar-active {
+  background-image: linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.3) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.3) 50%,
+    rgba(255, 255, 255, 0.3) 75%,
+    transparent 75%
+  );
+  background-size: 28px 28px;
+  animation: barflow 0.8s linear infinite;
+}
+
+@keyframes pulsedot-brand {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 85, 0, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(255, 85, 0, 0);
+  }
+}
+.dot-amber {
+  animation: pulsedot-brand 2.2s infinite;
+}
+
+@keyframes shake {
+  10%,
+  90% {
+    transform: translateX(-1px);
+  }
+  20%,
+  80% {
+    transform: translateX(2px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-4px);
+  }
+  40%,
+  60% {
+    transform: translateX(4px);
+  }
+}
+.shake {
+  animation: shake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Появление и уход окон и листов: плавно, без прыжков */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.18s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+.pop-enter-active,
+.pop-leave-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s cubic-bezier(0.22, 0.8, 0.36, 1);
+}
+.pop-enter-from,
+.pop-leave-to {
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+}
+.sheet-enter-active,
+.sheet-leave-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.25s cubic-bezier(0.22, 0.8, 0.36, 1);
+}
+.sheet-enter-from,
+.sheet-leave-to {
+  opacity: 0;
+  transform: translateY(24px);
+}
+.toast-move {
+  transition: transform 0.25s ease;
+}
+.toast-leave-active {
+  position: absolute;
+  transition: opacity 0.2s ease;
+}
+.toast-leave-to {
+  opacity: 0;
+}
+
+/* ---------- поверхности ---------- */
+.card-hover {
+  transition:
+    transform 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.card-hover:hover {
+  transform: translateY(-3px);
+  border-color: var(--color-line2);
+  box-shadow: 0 16px 34px -18px rgba(23, 21, 15, 0.28);
+}
+
+.row-hl {
+  transition: background-color 0.18s ease;
+}
+.row-hl:hover {
+  background: rgba(23, 21, 15, 0.03);
+}
+
+/* ---------- поля ввода ---------- */
+@layer components {
+  .input {
+    @apply h-10 w-full rounded-md border border-line2 bg-card px-3 text-sm font-medium text-ink transition-colors placeholder:text-faint;
+  }
+  .input:focus {
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 3px rgba(255, 85, 0, 0.16);
+  }
+  .input:focus-visible {
+    outline: none;
+  }
+  .input[aria-invalid='true'],
+  .field-invalid .input {
+    border-color: var(--color-err);
+  }
+  textarea.input {
+    @apply h-auto min-h-24 py-2.5;
+  }
+}
+
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--color-line2);
+  outline: none;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--color-brand);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+}
+input[type='range']::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--color-brand);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+/* Горизонтальный ряд на телефоне (чипы, миниатюры): без полосы прокрутки, у края — затухание */
+@utility hscroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

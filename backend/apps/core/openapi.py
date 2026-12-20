@@ -1,4 +1,4 @@
-"""Общие части описания API: ответ с текстом, ошибки по полям, 403 и ссылка на прослушивание."""
+"""Общие части описания API: ответ с текстом, ошибки по полям, 403 и ссылки без токена."""
 
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -64,4 +64,27 @@ NOT_PLAYABLE = OpenApiResponse(
     MESSAGE,
     description="Браузер этот формат не играет; у такого трека `audio_url` пустой.",
     examples=[OpenApiExample("Не играет", value={"detail": "Формат DSF браузер не играет."})],
+)
+
+
+def picture_sign(source: str) -> OpenApiParameter:
+    """Параметр `sign` ссылки на картинку; `source` — где в карточке лежит готовая ссылка."""
+    return OpenApiParameter(
+        "sign",
+        OpenApiTypes.STR,
+        OpenApiParameter.QUERY,
+        required=True,
+        description=f"Подпись из {source}; в готовой ссылке она уже есть.",
+    )
+
+
+BAD_PICTURE_LINK = OpenApiResponse(
+    MESSAGE,
+    description="Подписи нет, она испорчена или выдана на другую картинку.",
+    examples=[
+        OpenApiExample(
+            "Ссылка не годится",
+            value={"detail": "Ссылка неверна — откройте карточку заново."},
+        )
+    ],
 )

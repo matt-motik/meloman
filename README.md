@@ -5,12 +5,14 @@
 [![Django](https://img.shields.io/badge/Django-6.1+-green.svg)](https://www.djangoproject.com/)
 [![DRF](https://img.shields.io/badge/DRF-3.18+-red.svg)](https://www.django-rest-framework.org/)
 [![Ruff](https://img.shields.io/badge/Ruff-0.17+-purple.svg)](https://docs.astral.sh/ruff/)
+[![Vue](https://img.shields.io/badge/Vue-3.5+-42b883.svg)](https://vuejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0+-3178c6.svg)](https://www.typescriptlang.org/)
 
 Meloman помогает держать в порядке коллекцию музыки без потерь (FLAC и похожие форматы), которая лежит на домашнем NAS и играет через Lyrion Music Server (LMS).
 
 Скачанные альбомы приходят в каком угодно виде: одним файлом с CUE, с тегами в неправильной кодировке или совсем без тегов, а один и тот же исполнитель записан то как Beatles, то как The Beatles. Meloman сам находит новые альбомы в папке Incoming, разбирает их и предлагает, как исправить названия и теги. Человек проверяет предложения и подтверждает, а Meloman раскладывает альбом по папкам коллекции, и LMS сразу его видит.
 
-Это серверная часть — REST API. Веб-интерфейс к нему ещё в работе, пока с сервисом работают через Swagger и Admin. Всё запускается в Docker на NAS.
+С Meloman работают в браузере: веб-интерфейс открывается по адресу NAS на компьютере, телефоне, планшете и телевизоре. Под ним — REST API с документацией в Swagger. Всё запускается в Docker на NAS.
 
 ## 🚀 Возможности программы
 
@@ -36,9 +38,10 @@ Meloman помогает держать в порядке коллекцию м�
 - **Роли**: пять ролей с разными правами, владелец может выдать отдельные права сверх роли; вход по JWT
 - **Журнал**: кто, что и когда сделал — от входа до удаления, включая ошибки
 - **Настройки без перезапуска**: папки, шаблон папок, регистр, адрес LMS, расписание
+- **Веб-интерфейс на русском**: очередь и проверка альбомов, плеер, медиатека, исполнители, корзина, журнал, пользователи и настройки — в браузере на компьютере, телефоне, планшете и ТВ; кнопки показываются только те, на которые у пользователя есть права
 - **Документация API** в Swagger и Redoc, схема проверяется при каждой сборке
 - **Docker Compose**: весь сервис поднимается одной командой
-- **CI на GitHub Actions**: проверка кода, тесты, сборка образа и публикация в GHCR при выходе версии
+- **CI на GitHub Actions**: проверка кода, тесты, сборка образов и публикация в GHCR при выходе версии
 
 ## 📋 Содержание
 
@@ -50,10 +53,12 @@ Meloman помогает держать в порядке коллекцию м�
   - [Безопасность и секреты](#секреты)
 - [CI/CD на GitHub Actions](#ci-cd)
 - [Использование](#использование)
+  - [Веб-интерфейс](#веб-интерфейс)
   - [Документация API](#документация-api)
   - [Авторизация](#авторизация)
   - [Путь альбома от Incoming до LMS](#путь-альбома)
   - [Прослушивание](#прослушивание)
+  - [Обложки](#обложки)
   - [Эндпоинты API](#эндпоинты)
   - [Примеры запросов](#примеры)
   - [Фоновые задачи](#фоновые-задачи)
@@ -90,14 +95,20 @@ Meloman помогает держать в порядке коллекцию м�
 | **Обложки** | Pillow |
 | **HTTP-клиент** | httpx |
 | **Внешние сервисы** | MusicBrainz, Cover Art Archive, JSON-RPC API Lyrion Music Server |
-| **Управление зависимостями** | uv |
+| **Интерфейс** | Vue 3.5, TypeScript 6.0 |
+| **Сборка интерфейса** | Vite 8, Node.js 26 |
+| **Состояние и экраны** | Pinia 4, Vue Router 5 |
+| **Стили** | Tailwind CSS 4 |
+| **Иконки и шрифты** | lucide, Oswald, Manrope, JetBrains Mono (пакеты `@fontsource`) |
+| **Типы API** | openapi-typescript: собираются из схемы OpenAPI бэкенда |
+| **Управление зависимостями** | uv (бэкенд), npm (интерфейс) |
 | **Контейнеризация** | Docker, Docker Compose |
 | **WSGI-сервер** | Gunicorn |
-| **Веб-сервер** | Nginx |
+| **Веб-сервер** | Nginx: отдаёт интерфейс и статику, передаёт API в Gunicorn |
 | **CI/CD** | GitHub Actions, GitHub Container Registry |
-| **Линтинг** | Ruff |
-| **Типизация** | mypy |
-| **Тесты** | pytest, pytest-django, pytest-cov, factory-boy, respx |
+| **Линтинг** | Ruff; в интерфейсе oxlint, ESLint и Prettier |
+| **Типизация** | mypy; в интерфейсе vue-tsc |
+| **Тесты** | pytest, pytest-django, pytest-cov, factory-boy, respx; в интерфейсе Vitest |
 | **Pre-commit** | pre-commit |
 
 <div id="установка"></div>
@@ -125,13 +136,13 @@ cp .env.template .env
 - `MUSIC_ROOT` — папку с музыкой;
 - `ALLOWED_HOSTS` — адрес, по которому будете открывать сервис (на NAS — его IP и имя в домашней сети).
 
-Если запускаете на своём компьютере, поменяйте ещё `PUID` и `PGID` на свои (`id -u` и `id -g`) и соберите образ из исходников:
+Если запускаете на своём компьютере, поменяйте ещё `PUID` и `PGID` на свои (`id -u` и `id -g`) и соберите образы из исходников:
 
 ```bash
 docker compose up -d --build
 ```
 
-На NAS исходники не нужны: в одну папку кладутся `docker-compose.yml`, `.env` и `deploy/nginx/default.conf`, а готовый образ скачивается из GHCR:
+На NAS исходники не нужны: в одну папку кладутся `docker-compose.yml` и `.env`, а готовые образы скачиваются из GHCR:
 
 ```bash
 docker compose pull && docker compose up -d
@@ -146,7 +157,7 @@ docker compose pull && docker compose up -d
 | `web` | `ghcr.io/matt-motik/meloman` | Сам сервис: Gunicorn, два процесса. При старте обновляет базу и собирает статику | через Nginx |
 | `worker` | `ghcr.io/matt-motik/meloman` | Фоновая работа в два процесса: сканирование, разбор, добавление в коллекцию, файлы после правок | — |
 | `beat` | `ghcr.io/matt-motik/meloman` | Запускает задачи по расписанию | — |
-| `nginx` | `nginx:alpine` | Принимает все запросы: API и Admin передаёт в `web`, статику отдаёт сам, с главной страницы ведёт в Swagger | `http://<адрес>:8090/` |
+| `nginx` | `ghcr.io/matt-motik/meloman-web` | Принимает все запросы: API и Admin передаёт в `web`, статику отдаёт сам. В образе лежат собранный веб-интерфейс и конфиг Nginx | `http://<адрес>:8090/` |
 
 Сервис стартует, когда база и Redis готовы. Снаружи открыт только порт Nginx — `HTTP_PORT`, по умолчанию 8090: на NAS порты 5000 и 5001 заняты DSM, а 9000 — LMS. У каждой службы свой предел памяти: `postgres` 512m, `redis` 128m, `web` 512m, `worker` 2g (разбор и нарезка — самая тяжёлая работа), `beat` 256m, `nginx` 64m.
 
@@ -160,12 +171,13 @@ docker compose pull && docker compose up -d
 docker compose exec web python manage.py createsuperuser
 ```
 
-Затем откройте Admin → «Пользователи» → этот пользователь, в блоке «Права доступа» в поле «Группы» добавьте «Владелец» и сохраните. Остальных пользователей владелец заводит сам: через API (`POST /api/v1/users/`) или в Admin.
+Затем откройте Admin → «Пользователи» → этот пользователь, в блоке «Права доступа» в поле «Группы» добавьте «Владелец» и сохраните. Остальных пользователей владелец заводит сам: на экране «Пользователи» в веб-интерфейсе, через API (`POST /api/v1/users/`) или в Admin.
 
 Адреса:
 
 | Адрес | Что там |
 |-------|---------|
+| `http://<адрес>:8090/` | [Веб-интерфейс](#веб-интерфейс) |
 | `http://<адрес>:8090/api/docs/` | Swagger |
 | `http://<адрес>:8090/api/redoc/` | Redoc |
 | `http://<адрес>:8090/admin/` | Admin |
@@ -182,13 +194,13 @@ docker compose down                                    # остановить, �
 docker compose down -v                                 # остановить и удалить базу
 ```
 
-Чтобы поставить определённую версию, а не последнюю, укажите её в `IMAGE_TAG`. Обновление — `docker compose pull && docker compose up -d`, база обновится сама при старте `web`.
+Чтобы поставить определённую версию, а не последнюю, укажите её в `IMAGE_TAG`: она одна на оба образа. Обновление — `docker compose pull && docker compose up -d`, база обновится сама при старте `web`.
 
 <div id="без-docker"></div>
 
 ### 💻 Локальный запуск без Docker
 
-Понадобятся Python 3.14, [uv](https://docs.astral.sh/uv/), PostgreSQL 15 или новее, Redis и ffmpeg. Если ffmpeg нет в PATH, путь к нему укажите в `FFMPEG_BINARY`.
+Понадобятся Python 3.14, [uv](https://docs.astral.sh/uv/), PostgreSQL 15 или новее, Redis и ffmpeg. Если ffmpeg нет в PATH, путь к нему укажите в `FFMPEG_BINARY`. Для веб-интерфейса нужен ещё Node.js 26 — нужная версия записана в `frontend/.nvmrc`, её ставят командой `nvm use` или `fnm use`.
 
 ```bash
 # Arch, Manjaro
@@ -224,7 +236,17 @@ uv run celery -A config worker -l info
 uv run celery -A config beat -l info
 ```
 
-Папки с музыкой укажите в настройках сервиса (`PATCH /api/v1/settings/` или Admin).
+Веб-интерфейс запускается ещё в одном терминале, рядом с `runserver`:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Интерфейс откроется на http://localhost:5173, войдите под пользователем, которого создали через `createsuperuser`. Vite сам передаёт запросы `/api`, `/admin` и `/static` на бэкенд (`localhost:8000`), поэтому `runserver` должен работать, а `CORS_ALLOWED_ORIGINS` в `.env` задавать не нужно. Правки в `frontend/src` появляются в браузере сразу, без перезапуска. Перемотки трека без Docker нет, подробнее — в разделе [Прослушивание](#прослушивание).
+
+Папки с музыкой укажите в настройках сервиса: на экране «Настройки» в интерфейсе, через `PATCH /api/v1/settings/` или в Admin.
 
 <div id="конфигурация"></div>
 
@@ -260,7 +282,7 @@ uv run celery -A config beat -l info
 | **PUID**, **PGID** | Владелец этой папки: от его имени работает сервис | 1000 |
 | **HTTP_PORT** | Порт, на котором открывается сервис | 8090 |
 | **POSTGRES_PASSWORD** | Пароль базы, только латинские буквы и цифры | — |
-| **IMAGE_TAG** | Версия образа: `latest` или номер | latest |
+| **IMAGE_TAG** | Версия образов: `latest` или номер | latest |
 
 `POSTGRES_PASSWORD` задаётся один раз: PostgreSQL запоминает пароль при первом запуске. Если поменять его в `.env` потом, сервис перестанет попадать в базу.
 
@@ -273,8 +295,9 @@ Meloman работает только в домашней сети, по HTTP, �
 - секреты лежат только в `.env`, а он не попадает ни в git, ни в Docker-образ
 - снаружи доступен только Nginx; база, Redis и сам Django видны лишь внутри Docker
 - сервис работает не от root, а от владельца папки с музыкой; Nginx музыку может только читать
-- без токена API отвечает только на вход и обновление токенов; войти можно не больше 10 раз в минуту с одного адреса, удачные и неудачные попытки пишутся в журнал
+- без токена API отвечает только на вход, обновление токенов и ссылки с подписью на треки и обложки; войти можно не больше 10 раз в минуту с одного адреса, удачные и неудачные попытки пишутся в журнал
 - refresh-токен одноразовый: при обновлении выдаётся новый, а старый перестаёт работать; при выходе токен устройства отзывается
+- веб-интерфейс хранит токены входа в браузере (`localStorage`) и при выходе отзывает refresh-токен
 - адрес клиента для журнала и лимита входа Nginx подставляет сам, подделать его заголовком нельзя
 - зарегистрироваться самому нельзя, пользователей заводит владелец
 
@@ -287,19 +310,57 @@ Meloman работает только в домашней сети, по HTTP, �
 | Задача | Что делает |
 |--------|------------|
 | `backend` | Поднимает PostgreSQL 18, ставит зависимости и проверяет: `ruff`, `mypy`, схему OpenAPI, тесты с покрытием. Redis не нужен: в тестах кэш в памяти, а фоновые задачи подменяются |
-| `image` | Идёт, только если `backend` прошёл. Собирает Docker-образ `linux/amd64`, а при выходе версии выкладывает его в `ghcr.io/matt-motik/meloman` |
+| `frontend` | Ставит Node из `frontend/.nvmrc` и зависимости по `package-lock.json`, проверяет: `oxlint`, ESLint, Prettier, типы (`vue-tsc`), тесты Vitest и сборку интерфейса |
+| `image` | Идёт, только если `backend` и `frontend` прошли. Собирает два Docker-образа `linux/amd64`: сервис и веб-интерфейс с Nginx. При выходе версии выкладывает их в `ghcr.io/matt-motik/meloman` и `ghcr.io/matt-motik/meloman-web` |
 
-| Событие | backend | сборка образа | публикация в GHCR |
-|---------|:-------:|:-------------:|:-----------------:|
+| Событие | backend и frontend | сборка образов | публикация в GHCR |
+|---------|:------------------:|:--------------:|:-----------------:|
 | push в `main` и `develop`, Pull Request | ✅ | ✅ | — |
 | тег `v*` | ✅ | ✅ | ✅ `<версия>` и `latest` |
 | ручной запуск (**Run workflow**) | ✅ | ✅ | ✅ `latest` |
 
-Образ собирается при каждом запуске, чтобы сломанный `Dockerfile` было видно сразу, а публикуется только при выходе версии. В GHCR CI входит со встроенным `GITHUB_TOKEN`, отдельный секрет не нужен. NAS сам ничего не собирает, а скачивает готовый образ.
+Образы собираются при каждом запуске, чтобы сломанный `Dockerfile` было видно сразу, а публикуются только при выходе версии. В GHCR CI входит со встроенным `GITHUB_TOKEN`, отдельный секрет не нужен. NAS сам ничего не собирает, а скачивает готовые образы.
 
 <div id="использование"></div>
 
 ## 💻 Использование
+
+<div id="веб-интерфейс"></div>
+
+### 🖥️ Веб-интерфейс
+
+Интерфейс на русском, в светлой теме. Открывается по тому же адресу, что и API: в Docker — `http://<адрес NAS>:8090/`, при разработке — `http://localhost:5173` (см. [запуск без Docker](#без-docker)). Входят с логином и паролем, которые завёл владелец. Ссылку на любой экран можно сохранить в закладки: если вход не выполнен, после него браузер откроет этот же экран.
+
+Сверху вкладки: «Входящие», «Медиатека», «Исполнители», «Сообщения», «Журнал», а у владельца ещё «Пользователи» и «Настройки». На телефоне вкладки внизу, часть из них спрятана за кнопкой «Ещё». В меню с именем пользователя можно сменить свой пароль, открыть документацию API и выйти; владельцу там же ссылка на Django Admin.
+
+| Экран | Адрес | Что там | Кто что может |
+|-------|-------|---------|---------------|
+| **Входящие** | `/inbox` | Очередь папок из Incoming: фильтры «В очереди», «Готовы», «В работе», «Ошибки», «Закрытые», поиск. У каждой папки статус, качество, достоверность разбора и замечания. Рядом итог последней проверки Incoming | Видят все. Кнопка «Сканировать» и отметка «Только мои» — у роли «Пополнение» |
+| **Проверка альбома** | `/inbox/<номер>` | Три колонки: «Разбор» (что нашлось в файлах, издания MusicBrainz, ручной поиск, история), «Поля» (варианты каждого поля с источником и достоверностью, исполнитель, треки) и «В коллекцию» (обложка, куда ляжет альбом, что делать с повтором, кнопки). Любой выбор сохраняется сразу | Слушать треки могут все. Взять в работу, выбирать, подтверждать и отклонять — «Пополнение»; пока альбом в работе, правит только тот, кто его взял. Вернуть в очередь чужой альбом — только владелец. Заменить старый альбом новым — «Удаление» |
+| **Плеер** | внизу любого экрана | Обложка, название, кнопки «назад» и «вперёд», полоса перемотки, громкость. Трек играет дальше, пока вы ходите по экранам. Трек из образа с CUE начинается с нужного места. Если браузер не играет формат (например, DSF), вместо ▶ стоит значок формата | Все |
+| **Медиатека** | `/library` | Сетка обложек с поиском, фильтрами по исполнителю, жанру, году и формату и сортировкой | Все |
+| **Карточка альбома** | `/albums/<номер>` | Обложка (по щелчку — крупно), поля издания, треки по дискам, последние записи журнала по этому альбому | «Изменить» — «Редактирование»; «В корзину» — «Удаление»; «Сообщить об ошибке» — все |
+| **Корзина** | `/trash` | Убранные альбомы и отклонённые папки с размером | «Восстановить» — «Удаление»; «Очистить корзину» — только владелец, перед этим окно показывает, что удалится |
+| **Исполнители** | `/artists` | Словарь: поиск по имени и другим написаниям, число альбомов; щелчок по исполнителю открывает его альбомы | «Новый исполнитель» — «Пополнение» и «Редактирование»; изменить и объединить с другим — «Редактирование»; удалить — «Удаление» |
+| **Сообщения** | `/reports` | Сообщения об ошибках с фильтром по статусу и ссылкой на альбом или трек | Написать — все, из карточки альбома; взять в работу и закрыть — «Редактирование» |
+| **Журнал** | `/journal` | Кто, что и когда сделал; фильтры по действию и датам, поиск; «было — стало» раскрывается щелчком | Все |
+| **Пользователи** | `/users` | Создать пользователя, выдать роли и отдельные права, заблокировать, задать новый пароль | Только владелец |
+| **Настройки** | `/settings` | Папки (видно, есть ли папка и можно ли в неё писать), шаблон папок, регистр, расписание проверки Incoming, адрес LMS, обложка внутри файлов | Только владелец |
+
+Владелец может всё, что есть у других ролей, поэтому в таблице он назван только там, где больше никто не может. Кнопки, на которые у вас нет прав, просто не показываются. Какая роль что может, написано в разделе [Роли и права](#права).
+
+Пока что-то сканируется, разбирается или добавляется в коллекцию, очередь и экран проверки обновляются сами, каждые несколько секунд, перезагружать страницу не нужно.
+
+**Телефон, планшет, ТВ.** Один и тот же интерфейс подстраивается под экран:
+
+| Экран | Что меняется |
+|-------|--------------|
+| Телефон, до 768 px | Одна колонка, внизу вкладки, плеер над ними. Проверка альбома разбита на вкладки «Поля», «Разбор» и «В коллекцию», а кнопки «Подтвердить» и «Отклонить» закреплены внизу. Медиатека — две или три обложки в ряд |
+| Планшет, 768–1279 px | Вкладки сверху, проверка альбома в две колонки |
+| Компьютер, от 1280 px | Три колонки на экране проверки, до шести обложек в ряд |
+| ТВ, от 1536 px | Всё крупнее на четверть, рамка вокруг выбранного элемента толще: по экранам можно ходить с клавиатуры или пульта, переключая фокус (Tab) |
+
+**Как интерфейс попадает в Docker.** Веб-интерфейс собирается в образ `meloman-web` вместе с Nginx: Node нужен только на время сборки, на NAS его ставить не надо. Nginx отдаёт файлы интерфейса сам, а запросы `/api/` и `/admin/` передаёт Django. Адреса экранов вроде `/inbox` или `/library` — это не файлы, на них Nginx отдаёт страницу интерфейса, поэтому обновление страницы работает на любом экране. Собрать интерфейс отдельно можно командой `npm run build` в `frontend/`, готовые файлы окажутся в `frontend/dist/`.
 
 <div id="документация-api"></div>
 
@@ -319,7 +380,7 @@ Meloman работает только в домашней сети, по HTTP, �
 
 ### 🔐 Авторизация
 
-Все методы, кроме входа, обновления токенов и [прослушивания](#прослушивание), ждут заголовок:
+Все методы, кроме входа, обновления токенов, [прослушивания](#прослушивание) и [обложек](#обложки), ждут заголовок:
 
 ```
 Authorization: Bearer <access>
@@ -377,6 +438,14 @@ ready | error | in_progress → new        разобрать заново
 
 Права проверяет Django, а сам файл в Docker отдаёт Nginx. Так работает перемотка, и Gunicorn не занят, пока трек играет. Без Docker файл отдаёт Django, и трек играет только с начала.
 
+<div id="обложки"></div>
+
+### 🖼️ Обложки
+
+У альбома в списке, в карточке альбома и в карточке исполнителя есть `cover_url` — обложка целиком — и `thumb_url` — уменьшенная копия до 300 px для сеток и списков. Если обложки нет, там `null`. У каждого варианта обложки в карточке кандидата то же делает `preview_url`; только у обложки из Cover Art Archive это её собственный адрес.
+
+Ссылки открываются обычным `<img>` без токена: в них есть подпись. Она не истекает и не привязана к пользователю, зато привязана к файлу: пока обложка та же, ссылка не меняется, и браузер берёт картинку из своего кэша. Сменилась обложка — ссылка другая. Миниатюра делается при каждом запросе и нигде не хранится.
+
 <div id="эндпоинты"></div>
 
 ### 🌐 Эндпоинты API
@@ -399,7 +468,7 @@ ready | error | in_progress → new        разобрать заново
 | GET | `/candidates/` | Очередь: фильтры по статусу, папке и повторам, поиск, сортировка |
 | GET | `/candidates/{id}/` | Карточка: треки, варианты полей, обложки, похожие исполнители и альбомы, ошибки разбора |
 | GET | `/candidates/{id}/history/` | История: кто брал альбом, что менял и чем всё закончилось |
-| GET | `/candidates/{id}/covers/{cover_id}/` | Картинка одной из найденных обложек |
+| GET | `/candidates/{id}/covers/{cover_id}/` | Картинка одной из найденных обложек; ссылку с подписью даёт `preview_url` в карточке, токен не нужен |
 | GET | `/candidates/{id}/tracks/{track_id}/audio/` | Послушать трек; ссылку с подписью даёт `audio_url` в карточке, токен не нужен |
 | POST | `/candidates/{id}/take/` | Взять себе |
 | PUT | `/candidates/{id}/selection/` | Сохранить выбор: поля, исполнитель, обложка, что делать с повтором |
@@ -416,7 +485,8 @@ ready | error | in_progress → new        разобрать заново
 |-------|-----|------------|
 | GET | `/albums/` | Альбомы: поиск, фильтры по исполнителю, жанру, году и формату, сортировка |
 | GET, PATCH | `/albums/{id}/` | Альбом с дисками и треками; изменить |
-| GET | `/albums/{id}/cover/` | Обложка альбома |
+| GET | `/albums/{id}/cover/` | Обложка альбома; ссылку с подписью даёт `cover_url` в списке или карточке, токен не нужен |
+| GET | `/albums/{id}/thumb/` | Миниатюра обложки до 300 px; ссылку с подписью даёт `thumb_url`, токен не нужен |
 | POST | `/albums/{id}/trash/` | Убрать в корзину |
 | POST | `/albums/{id}/restore/` | Вернуть из корзины |
 | GET | `/tracks/` | Треки: поиск и фильтры |
@@ -640,6 +710,7 @@ meloman/
 │   │   │   ├── admin.py
 │   │   │   ├── apps.py
 │   │   │   ├── artists.py
+│   │   │   ├── covers.py
 │   │   │   ├── files.py
 │   │   │   ├── filters.py
 │   │   │   ├── genres.py
@@ -669,6 +740,7 @@ meloman/
 │   │   │   ├── openapi.py
 │   │   │   ├── pagination.py
 │   │   │   ├── permissions.py
+│   │   │   ├── pictures.py
 │   │   │   ├── serializers.py
 │   │   │   ├── urls.py
 │   │   │   └── views.py
@@ -794,6 +866,7 @@ meloman/
 │   │   │   ├── test_files.py
 │   │   │   ├── test_locks.py
 │   │   │   ├── test_permissions.py
+│   │   │   ├── test_pictures.py
 │   │   │   ├── test_service_settings.py
 │   │   │   └── test_settings_api.py
 │   │   ├── fixtures/
@@ -856,12 +929,134 @@ meloman/
 │   ├── pyproject.toml
 │   ├── readme_gen.py
 │   └── uv.lock
-├── deploy/
-│   └── nginx/
-│       └── default.conf
 ├── docs/
 │   └── api/
 ├── frontend/
+│   ├── public/
+│   │   └── favicon.svg
+│   ├── src/
+│   │   ├── api/
+│   │   │   ├── __tests__/
+│   │   │   │   └── client.spec.ts
+│   │   │   ├── client.ts
+│   │   │   └── schema.d.ts
+│   │   ├── assets/
+│   │   │   └── main.css
+│   │   ├── components/
+│   │   │   ├── artists/
+│   │   │   │   ├── ArtistForm.vue
+│   │   │   │   ├── ArtistRow.vue
+│   │   │   │   └── MergePanel.vue
+│   │   │   ├── candidate/
+│   │   │   │   ├── __tests__/
+│   │   │   │   │   └── candidate.test.ts
+│   │   │   │   ├── ArtistPicker.vue
+│   │   │   │   ├── CandidateActions.vue
+│   │   │   │   ├── CandidateAnalysis.vue
+│   │   │   │   ├── CandidateFields.vue
+│   │   │   │   ├── CandidateTarget.vue
+│   │   │   │   ├── CandidateTracks.vue
+│   │   │   │   ├── cover.ts
+│   │   │   │   ├── CoverGrid.vue
+│   │   │   │   ├── CoverViewer.vue
+│   │   │   │   ├── DuplicatePanel.vue
+│   │   │   │   ├── FieldChips.vue
+│   │   │   │   ├── ReleaseRow.vue
+│   │   │   │   └── useCandidate.ts
+│   │   │   ├── inbox/
+│   │   │   │   ├── ConfidenceBar.vue
+│   │   │   │   ├── InboxRow.vue
+│   │   │   │   └── ScanPanel.vue
+│   │   │   ├── journal/
+│   │   │   │   ├── JournalDetails.vue
+│   │   │   │   ├── JournalRow.vue
+│   │   │   │   └── labels.ts
+│   │   │   ├── library/
+│   │   │   │   ├── AlbumEditModal.vue
+│   │   │   │   ├── AlbumJournal.vue
+│   │   │   │   ├── AlbumTracks.vue
+│   │   │   │   ├── LibraryFilters.vue
+│   │   │   │   └── ReportModal.vue
+│   │   │   ├── reports/
+│   │   │   │   └── ReportCard.vue
+│   │   │   ├── settings/
+│   │   │   │   ├── FolderField.vue
+│   │   │   │   ├── SettingsCard.vue
+│   │   │   │   └── TemplateFields.vue
+│   │   │   ├── ui/
+│   │   │   │   ├── Alert.vue
+│   │   │   │   ├── Badge.vue
+│   │   │   │   ├── Btn.vue
+│   │   │   │   ├── Card.vue
+│   │   │   │   ├── ConfirmDialog.vue
+│   │   │   │   ├── Cover.vue
+│   │   │   │   ├── EmptyState.vue
+│   │   │   │   ├── Field.vue
+│   │   │   │   ├── Logo.vue
+│   │   │   │   ├── Modal.vue
+│   │   │   │   ├── PageHead.vue
+│   │   │   │   ├── Pagination.vue
+│   │   │   │   ├── PathMono.vue
+│   │   │   │   ├── PlayBtn.vue
+│   │   │   │   ├── Progress.vue
+│   │   │   │   ├── Seg.vue
+│   │   │   │   ├── StatusBadge.vue
+│   │   │   │   ├── Toasts.vue
+│   │   │   │   └── Toggle.vue
+│   │   │   ├── users/
+│   │   │   │   ├── RightsFields.vue
+│   │   │   │   ├── UserPanel.vue
+│   │   │   │   └── UserRow.vue
+│   │   │   ├── AppHeader.vue
+│   │   │   ├── AppTabBar.vue
+│   │   │   ├── ChangePasswordModal.vue
+│   │   │   ├── MoreSheet.vue
+│   │   │   ├── PlayerBar.vue
+│   │   │   ├── UserActions.vue
+│   │   │   └── UserMenu.vue
+│   │   ├── composables/
+│   │   │   ├── useConfirm.ts
+│   │   │   └── useFieldErrors.ts
+│   │   ├── router/
+│   │   │   ├── index.ts
+│   │   │   └── nav.ts
+│   │   ├── stores/
+│   │   │   ├── auth.ts
+│   │   │   ├── inbox.ts
+│   │   │   ├── player.ts
+│   │   │   └── toasts.ts
+│   │   ├── utils/
+│   │   │   ├── __tests__/
+│   │   │   │   └── format.spec.ts
+│   │   │   └── format.ts
+│   │   ├── views/
+│   │   │   ├── AlbumView.vue
+│   │   │   ├── ArtistsView.vue
+│   │   │   ├── CandidateView.vue
+│   │   │   ├── InboxView.vue
+│   │   │   ├── JournalView.vue
+│   │   │   ├── LibraryView.vue
+│   │   │   ├── LoginView.vue
+│   │   │   ├── NoAccessView.vue
+│   │   │   ├── ReportsView.vue
+│   │   │   ├── SettingsView.vue
+│   │   │   ├── TrashView.vue
+│   │   │   └── UsersView.vue
+│   │   ├── App.vue
+│   │   └── main.ts
+│   ├── Dockerfile
+│   ├── env.d.ts
+│   ├── eslint.config.ts
+│   ├── index.html
+│   ├── nginx.conf
+│   ├── package-lock.json
+│   ├── package.json
+│   ├── tsconfig.app.json
+│   ├── tsconfig.json
+│   ├── tsconfig.node.json
+│   ├── tsconfig.vitest.json
+│   ├── vite.config.ts
+│   └── vitest.config.ts
 ├── coverage.txt
 ├── docker-compose.yml
 └── README.md
@@ -874,7 +1069,7 @@ meloman/
 
 ### 🔍 Линтеры и форматирование
 
-`ruff` проверяет и форматирует код, `mypy` — типы. Команды запускаются из `backend/`:
+**Бэкенд.** `ruff` проверяет и форматирует код, `mypy` — типы. Команды запускаются из `backend/`:
 
 ```bash
 cd backend
@@ -892,6 +1087,19 @@ uv run --project backend pre-commit install         # включить пров�
 uv run --project backend pre-commit run --all-files  # проверить все файлы вручную
 ```
 
+**Интерфейс.** Код проверяют `oxlint` и ESLint, оформление — Prettier, типы — `vue-tsc`. Команды запускаются из `frontend/`, перед ними один раз выполните `npm install`:
+
+```bash
+cd frontend
+npm run lint                 # oxlint и ESLint, что можно, исправляют сами
+npm run format               # привести оформление к единому виду (Prettier)
+npx prettier --check src/    # проверить оформление, ничего не меняя
+npm run type-check           # проверить типы
+npm run api:types            # пересобрать типы API из схемы бэкенда
+```
+
+`npm run api:types` запускайте после того, как поменялся API: схема берётся у бэкенда (поэтому в `backend/` должен быть выполнен `uv sync`), а типы записываются в `frontend/src/api/schema.d.ts`. Линтеры интерфейса pre-commit не запускает, их проверяет задача `frontend` в [CI](#ci-cd).
+
 <div id="тесты"></div>
 
 ### 🧪 Тесты
@@ -905,6 +1113,17 @@ uv run pytest --cov           # тесты с покрытием, порог —
 uv run python readme_gen.py   # тесты, отчёт в coverage.txt и обновить разделы README
 ```
 
+Тесты интерфейса — Vitest: клиент API (обновление токена, разбор ошибок) и форматирование длительности, размера и дат. Бэкенд для них не нужен, запросы в тестах подменяются. Команды запускаются из `frontend/`:
+
+```bash
+cd frontend
+npx vitest run               # тесты один раз
+npm run test:unit            # тесты, которые перезапускаются при каждой правке
+npm run build                # проверить типы и собрать интерфейс в frontend/dist/
+```
+
+Ниже — результаты тестов бэкенда.
+
 <!-- СЕКЦИЯ_AUTO_TEST: СТАРТ -->
 <details>
 <summary>📊 Результаты тестов и покрытие (развёрнуть)</summary>
@@ -912,7 +1131,7 @@ uv run python readme_gen.py   # тесты, отчёт в coverage.txt и обн
 ### 📊 Результаты тестов
 
 ```
-2186 passed
+2229 passed
 ```
 
 ### 📈 Покрытие
@@ -942,6 +1161,7 @@ apps/catalog/__init__.py               0      0      0      0   100%
 apps/catalog/admin.py                 48      0      0      0   100%
 apps/catalog/apps.py                   4      0      0      0   100%
 apps/catalog/artists.py               38      0      6      0   100%
+apps/catalog/covers.py                16      0      4      0   100%
 apps/catalog/files.py                 70      0     24      0   100%
 apps/catalog/filters.py               21      0      0      0   100%
 apps/catalog/genres.py                 7      0      2      0   100%
@@ -949,12 +1169,12 @@ apps/catalog/keys.py                   9      0      0      0   100%
 apps/catalog/layout.py               126      0     40      0   100%
 apps/catalog/models.py               174      0     18      0   100%
 apps/catalog/quality.py               32      0      2      0   100%
-apps/catalog/serializers.py          194      0     34      0   100%
+apps/catalog/serializers.py          204      0     34      0   100%
 apps/catalog/tagging.py               17      0      2      0   100%
 apps/catalog/tasks.py                 79      0     20      0   100%
 apps/catalog/trash.py                124      0     24      0   100%
 apps/catalog/urls.py                   8      0      0      0   100%
-apps/catalog/views.py                247      0     36      0   100%
+apps/catalog/views.py                259      0     34      0   100%
 apps/core/__init__.py                  0      0      0      0   100%
 apps/core/admin.py                    22      0      0      0   100%
 apps/core/apps.py                      4      0      0      0   100%
@@ -962,9 +1182,10 @@ apps/core/files.py                    84      0     22      0   100%
 apps/core/filters.py                   5      0      0      0   100%
 apps/core/locks.py                    15      0      2      0   100%
 apps/core/models.py                   82      0     12      0   100%
-apps/core/openapi.py                  14      0      0      0   100%
+apps/core/openapi.py                  17      0      0      0   100%
 apps/core/pagination.py                6      0      0      0   100%
 apps/core/permissions.py              20      0      2      0   100%
+apps/core/pictures.py                 28      0      2      0   100%
 apps/core/serializers.py              45      0      4      0   100%
 apps/core/urls.py                      3      0      0      0   100%
 apps/core/views.py                    41      0      2      0   100%
@@ -976,7 +1197,7 @@ apps/intake/apps.py                    4      0      0      0   100%
 apps/intake/artists.py                73      0     26      0   100%
 apps/intake/chosen.py                 31      0      2      0   100%
 apps/intake/collection.py             35      0      6      0   100%
-apps/intake/covers.py                137      0     42      0   100%
+apps/intake/covers.py                141      0     42      0   100%
 apps/intake/filters.py                14      0      0      0   100%
 apps/intake/images.py                 67      0     22      0   100%
 apps/intake/incoming.py              165      0     42      0   100%
@@ -985,13 +1206,13 @@ apps/intake/models.py                149      0      4      0   100%
 apps/intake/releases.py              134      0     28      0   100%
 apps/intake/scanner.py                97      0     22      0   100%
 apps/intake/selection.py             193      0     80      0   100%
-apps/intake/serializers.py           298      0     74      0   100%
+apps/intake/serializers.py           300      0     74      0   100%
 apps/intake/tagging.py                10      0      0      0   100%
 apps/intake/target.py                 78      0     20      0   100%
 apps/intake/tasks.py                  90      0     14      0   100%
 apps/intake/trash.py                  61      0     14      0   100%
 apps/intake/urls.py                    6      0      0      0   100%
-apps/intake/views.py                 228      0     22      0   100%
+apps/intake/views.py                 228      0     20      0   100%
 apps/intake/workflow.py              203      0     90      0   100%
 apps/integrations/__init__.py          0      0      0      0   100%
 apps/integrations/coverart.py         42      0     10      0   100%
@@ -1022,7 +1243,7 @@ config/celery.py                       6      0      0      0   100%
 config/settings.py                    44      0      0      0   100%
 config/urls.py                         5      0      0      0   100%
 ------------------------------------------------------------------------------
-TOTAL                               6612      0   1498      0   100%
+TOTAL                               6687      0   1500      0   100%
 ```
 
 > 📄 Отчёт покрытия также сохранён в [`coverage.txt`](coverage.txt)
@@ -1132,6 +1353,9 @@ TOTAL                               6612      0   1498      0   100%
 | | [🔧 rename_artist](docs/api/apps/catalog/artists.md#rename_artist) | Подтягивает словарь и треки за новым именем исполнителя. |
 | | [🔧 merge_problems](docs/api/apps/catalog/artists.md#merge_problems) | Что мешает слить исполнителя с эталоном: проверяется до записи в базу. |
 | | [🔧 merge_artists](docs/api/apps/catalog/artists.md#merge_artists) | Переносит всё, что принадлежит исполнителю, на эталон и удаляет исполнителя. |
+| [**`apps/catalog/covers.py`**](docs/api/apps/catalog/covers.md) | | |
+| | [🔧 cover_file](docs/api/apps/catalog/covers.md#cover_file) | `cover.jpg` в папке альбома; пусто, если у альбома нет обложки или файл пропал. |
+| | [🔧 cover_link](docs/api/apps/catalog/covers.md#cover_link) | Ссылка на обложку (`album-cover`) или миниатюру (`album-thumb`); пусто без обложки. |
 | [**`apps/catalog/files.py`**](docs/api/apps/catalog/files.md) | | |
 | | [🔧 album_layout](docs/api/apps/catalog/files.md#album_layout) | Куда по шаблону из настроек ляжет альбом. |
 | | [🔧 layout_problems](docs/api/apps/catalog/files.md#layout_problems) | Что мешает уложить альбом по шаблону: ошибка шаблона или занятая папка. |
@@ -1181,6 +1405,9 @@ TOTAL                               6612      0   1498      0   100%
 | | [📦 AlbumArtistSerializer](docs/api/apps/catalog/serializers.md#albumartistserializer) | Исполнитель альбома: ID, имя и уточнение для одноимённых. |
 | | [📦 AddedBySerializer](docs/api/apps/catalog/serializers.md#addedbyserializer) | Пользователь, который добавил альбом: ID и логин. |
 | | [📦 AlbumRefSerializer](docs/api/apps/catalog/serializers.md#albumrefserializer) | Альбом, к которому относится трек. |
+| | [📦 CoverLinksSerializer](docs/api/apps/catalog/serializers.md#coverlinksserializer) | Ссылки на обложку альбома: общая часть всех его описаний. |
+| | [⚙️ CoverLinksSerializer.get_cover_url](docs/api/apps/catalog/serializers.md#coverlinksserializer-get_cover_url) | Ссылка на обложку целиком. |
+| | [⚙️ CoverLinksSerializer.get_thumb_url](docs/api/apps/catalog/serializers.md#coverlinksserializer-get_thumb_url) | Ссылка на миниатюру обложки. |
 | | [📦 AlbumSerializer](docs/api/apps/catalog/serializers.md#albumserializer) | Альбом в списке медиатеки. |
 | | [📦 DiscTrackSerializer](docs/api/apps/catalog/serializers.md#disctrackserializer) | Трек на диске альбома. |
 | | [⚙️ DiscTrackSerializer.get_audio_url](docs/api/apps/catalog/serializers.md#disctrackserializer-get_audio_url) | Ссылка на прослушивание; без запроса в контексте её не построить. |
@@ -1225,7 +1452,8 @@ TOTAL                               6612      0   1498      0   100%
 | | [🔧 purge](docs/api/apps/catalog/trash.md#purge) | Окончательно удаляет из корзины только то, что человек выбрал в перечне. |
 | [**`apps/catalog/views.py`**](docs/api/apps/catalog/views.md) | | |
 | | [⚙️ GenreListView.get](docs/api/apps/catalog/views.md#genrelistview-get) | Отдаёт жанры коллекции. |
-| | [⚙️ AlbumViewSet.cover](docs/api/apps/catalog/views.md#albumviewset-cover) | Отдаёт обложку альбома из его папки. |
+| | [⚙️ AlbumViewSet.cover](docs/api/apps/catalog/views.md#albumviewset-cover) | Отдаёт обложку альбома из его папки, если подпись в ссылке верна. |
+| | [⚙️ AlbumViewSet.thumb](docs/api/apps/catalog/views.md#albumviewset-thumb) | Отдаёт миниатюру обложки альбома, если подпись в ссылке верна. |
 | | [⚙️ AlbumViewSet.trash](docs/api/apps/catalog/views.md#albumviewset-trash) | Переносит альбом в корзину. |
 | | [⚙️ AlbumViewSet.restore](docs/api/apps/catalog/views.md#albumviewset-restore) | Возвращает альбом из корзины в коллекцию. |
 | | [⚙️ TrackViewSet.audio](docs/api/apps/catalog/views.md#trackviewset-audio) | Отдаёт файл трека, если подпись в ссылке верна. |
@@ -1264,11 +1492,16 @@ TOTAL                               6612      0   1498      0   100%
 | | [🔧 forbidden](docs/api/apps/core/openapi.md#forbidden) | 403 без права: DRF отвечает стандартным текстом, а описание говорит, какого права нет. |
 | | [🔧 field_errors](docs/api/apps/core/openapi.md#field_errors) | Ошибки проверки: ключ — поле, значение — список сообщений. |
 | | [🔧 audio_delivery](docs/api/apps/core/openapi.md#audio_delivery) | Абзац описания прослушивания: кто отдаёт файл, Nginx или Django. |
+| | [🔧 picture_sign](docs/api/apps/core/openapi.md#picture_sign) | Параметр `sign` ссылки на картинку; `source` — где в карточке лежит готовая ссылка. |
 | [**`apps/core/pagination.py`**](docs/api/apps/core/pagination.md) | | |
 | | [📦 PageNumberPagination](docs/api/apps/core/pagination.md#pagenumberpagination) | Постраничный вывод: 50 записей по умолчанию, клиент может попросить до 200. |
 | [**`apps/core/permissions.py`**](docs/api/apps/core/permissions.md) | | |
 | | [📦 ModelPermissions](docs/api/apps/core/permissions.md#modelpermissions) | Права на модель вьюсета, включая чтение. |
 | | [📦 HasPermissions](docs/api/apps/core/permissions.md#haspermissions) | Права для вью без модели: список задаётся атрибутом `required_permissions`. |
+| [**`apps/core/pictures.py`**](docs/api/apps/core/pictures.md) | | |
+| | [🔧 picture_url](docs/api/apps/core/pictures.md#picture_url) | Подписанная ссылка на картинку; меняется, когда меняется файл. |
+| | [🔧 check_picture_sign](docs/api/apps/core/pictures.md#check_picture_sign) | Пускает по подписи из `?sign=`, если она выдана на этот самый адрес. |
+| | [🔧 cacheable](docs/api/apps/core/pictures.md#cacheable) | Разрешает браузеру хранить ответ с картинкой. |
 | [**`apps/core/serializers.py`**](docs/api/apps/core/serializers.md) | | |
 | | [📦 FolderStateSerializer](docs/api/apps/core/serializers.md#folderstateserializer) | Есть ли папка на диске и можно ли в неё писать. |
 | | [📦 FoldersSerializer](docs/api/apps/core/serializers.md#foldersserializer) | Состояние всех четырёх папок. |
@@ -1307,7 +1540,9 @@ TOTAL                               6612      0   1498      0   100%
 | | [🔧 archive_cover](docs/api/apps/intake/covers.md#archive_cover) | Вариант из Cover Art Archive; кандидата и отметку ему ставит тот, кто сохраняет. |
 | | [🔧 save_covers](docs/api/apps/intake/covers.md#save_covers) | Заменяет варианты обложки найденными и отмечает одну из них. |
 | | [🔧 replace_archive](docs/api/apps/intake/covers.md#replace_archive) | Меняет обложку Cover Art Archive на обложку нового издания и отмечает заново. |
+| | [🔧 preview_file](docs/api/apps/intake/covers.md#preview_file) | Файл, из которого делается превью: картинка в папке или трек с картинкой в тегах. |
 | | [🔧 preview_jpeg](docs/api/apps/intake/covers.md#preview_jpeg) | Уменьшенная копия обложки для показа: JPEG не больше 500 px. |
+| | [🔧 shrink_jpeg](docs/api/apps/intake/covers.md#shrink_jpeg) | Копия картинки в JPEG, которая влезает в квадрат `side` px; мелкую не увеличивает. |
 | | [🔧 cover_jpeg](docs/api/apps/intake/covers.md#cover_jpeg) | JPEG выбранной обложки: JPEG остаётся как есть, остальное перекодируется. |
 | | [🔧 embedded_copy](docs/api/apps/intake/covers.md#embedded_copy) | Копия обложки для записи в теги треков: JPEG не больше 1000 px по длинной стороне. |
 | [**`apps/intake/filters.py`**](docs/api/apps/intake/filters.md) | | |
@@ -1450,7 +1685,7 @@ TOTAL                               6612      0   1498      0   100%
 | | [⚙️ CandidateViewSet.reject](docs/api/apps/intake/views.md#candidateviewset-reject) | Отклоняет кандидата. |
 | | [⚙️ CandidateViewSet.accept](docs/api/apps/intake/views.md#candidateviewset-accept) | Сохраняет итоговый набор и подтверждает кандидата. |
 | | [⚙️ CandidateViewSet.history](docs/api/apps/intake/views.md#candidateviewset-history) | Отдаёт записи журнала по кандидату. |
-| | [⚙️ CandidateViewSet.cover](docs/api/apps/intake/views.md#candidateviewset-cover) | Отдаёт картинку варианта обложки. |
+| | [⚙️ CandidateViewSet.cover](docs/api/apps/intake/views.md#candidateviewset-cover) | Отдаёт картинку варианта обложки, если подпись в ссылке верна. |
 | | [⚙️ CandidateViewSet.track_audio](docs/api/apps/intake/views.md#candidateviewset-track_audio) | Отдаёт файл трека кандидата, если подпись в ссылке верна. |
 | [**`apps/intake/workflow.py`**](docs/api/apps/intake/workflow.md) | | |
 | | [📦 TransitionError](docs/api/apps/intake/workflow.md#transitionerror) | Переход невозможен; сообщение — для человека. |
@@ -1570,7 +1805,7 @@ TOTAL                               6612      0   1498      0   100%
 - [x] Docker Compose для NAS, образ в GHCR
 - [x] README, Swagger и Redoc, отчёт о покрытии
 - [x] Прослушивание альбома при проверке (Nginx, X-Accel-Redirect)
-- [ ] Веб-интерфейс на Vue 3
+- [x] Веб-интерфейс на Vue 3
 - [ ] Установка на NAS и подключение к LMS
 - [ ] Сравнение двух изданий альбома, когда решается, что делать с повтором
 
