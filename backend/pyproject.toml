@@ -15,6 +15,7 @@ dependencies = [
     "drf-spectacular>=0.30.0",
     "httpx>=0.29.0",
     "mutagen>=1.48.1",
+    "pillow>=13.0.0",
     "psycopg[binary]>=3.3.10",
 ]
 

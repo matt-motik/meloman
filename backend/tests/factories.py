@@ -4,7 +4,9 @@ from factory.django import DjangoModelFactory, Password
 from apps.catalog.models import Album, Artist, ArtistAlias, AudioFormat, Track, TrackArtist
 from apps.intake.models import (
     Candidate,
+    CandidateCover,
     CandidateTrack,
+    CoverSource,
     Proposal,
     ProposalField,
     ProposalSource,
@@ -96,6 +98,18 @@ class CandidateTrackFactory(DjangoModelFactory[CandidateTrack]):
     sample_rate = 44_100
     bit_depth = 16
     file_size = 30_000_000
+
+
+class CandidateCoverFactory(DjangoModelFactory[CandidateCover]):
+    class Meta:
+        model = CandidateCover
+
+    candidate = factory.SubFactory(CandidateFactory)
+    source = CoverSource.FOLDER
+    path = factory.Sequence(lambda n: f"Incoming album/cover{n}.jpg")
+    width = 600
+    height = 600
+    file_size = 40_000
 
 
 class ProposalFactory(DjangoModelFactory[Proposal]):

@@ -36,8 +36,11 @@ class IssueCode(StrEnum):
     AMBIGUOUS_ARTIST = "ambiguous_artist"
     MUSICBRAINZ_UNAVAILABLE = "musicbrainz_unavailable"
     CATALOG_NUMBER_MISMATCH = "catalog_number_mismatch"
+    COVERART_UNAVAILABLE = "coverart_unavailable"
+    COVER_MISSING = "cover_missing"
     ANALYSIS_FAILED = "analysis_failed"
     ANALYSIS_INTERRUPTED = "analysis_interrupted"
+    ADDING_FAILED = "adding_failed"
 
 
 # Что значит каждый код — для документации API и подсказок во фронтенде.
@@ -69,8 +72,14 @@ ISSUE_DESCRIPTIONS = {
         "Каталожный номер указывает на издание с другим числом треков — "
         "возможно, номер взят от другого издания."
     ),
+    IssueCode.COVERART_UNAVAILABLE: "Cover Art Archive не ответил, обложка издания не добавлена.",
+    IssueCode.COVER_MISSING: "Выбранной обложки больше нет — отмечена другая или никакая.",
     IssueCode.ANALYSIS_FAILED: "Разбор упал с ошибкой — подробности в логе сервиса.",
     IssueCode.ANALYSIS_INTERRUPTED: "Разбор не успел закончиться и был прерван.",
+    IssueCode.ADDING_FAILED: (
+        "Альбом не удалось добавить в коллекцию — причина в сообщении; "
+        "поправьте и подтвердите снова."
+    ),
 }
 
 

@@ -154,6 +154,11 @@ MUSICBRAINZ_URL = env.str("MUSICBRAINZ_URL", default="https://musicbrainz.org/ws
 MUSICBRAINZ_CONTACT = env.str(
     "MUSICBRAINZ_CONTACT", default="https://github.com/matt-motik/meloman"
 )
+# Обложки издания берутся из Cover Art Archive; при выключенном MusicBrainz его тоже не спрашиваем.
+COVERART_URL = env.str("COVERART_URL", default="https://coverartarchive.org/")
+
+# ffmpeg режет образы с CUE на треки. По умолчанию ищется в PATH.
+FFMPEG_BINARY = env.str("FFMPEG_BINARY", default="ffmpeg")
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Meloman API",
@@ -165,7 +170,10 @@ SPECTACULAR_SETTINGS = {
     ),
     "VERSION": VERSION,
     # Одно перечисление в карточке кандидата и в наборе выбора — одна схема.
-    "ENUM_NAME_OVERRIDES": {"DuplicateDecisionEnum": "apps.intake.models.DuplicateDecision"},
+    "ENUM_NAME_OVERRIDES": {
+        "DuplicateDecisionEnum": "apps.intake.models.DuplicateDecision",
+        "CoverSourceEnum": "apps.intake.models.CoverSource",
+    },
     # Порядок разделов в Swagger — как идёт работа с сервисом.
     "TAGS": [
         {"name": "Авторизация"},
@@ -180,7 +188,7 @@ SPECTACULAR_SETTINGS = {
                 "ready → in_progress                      взять в работу\n"
                 "in_progress → ready                      вернуть в очередь\n"
                 "in_progress → adding → accepted          подтвердить → альбом в коллекции\n"
-                "adding → in_progress                     добавление не удалось\n"
+                "adding → in_progress                     не удалось: всё откатилось\n"
                 "ready | error | in_progress → rejected   отклонить\n"
                 "ready | error | in_progress → new        разобрать заново\n"
                 "```\n\n"

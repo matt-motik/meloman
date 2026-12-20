@@ -11,7 +11,7 @@ from apps.core.models import ServiceSettings
 from apps.intake import scanner, trash
 from apps.intake.models import Candidate, CandidateStatus
 from apps.intake.tasks import move_rejected
-from tests.factories import CandidateFactory
+from tests.factories import AlbumFactory, CandidateFactory
 from tests.intake.test_incoming import touch
 
 pytestmark = pytest.mark.django_db
@@ -198,6 +198,61 @@ class TestProblems:
 
         assert (incoming / "Help!/01.flac").exists()
         assert not JournalEntry.objects.exists()
+
+
+class TestAlbums:
+    @pytest.fixture
+    def collection(self, tmp_path):
+        service = ServiceSettings.load()
+        service.collection_path = str(tmp_path / "collection")
+        service.trash_path = str(tmp_path / "trash")
+        service.save()
+        (tmp_path / "collection").mkdir()
+        return tmp_path / "collection"
+
+    @pytest.fixture
+    def albums(self, collection):
+        return collection.parent / "trash" / trash.COLLECTION_FOLDER
+
+    def test_folder_keeps_its_path(self, collection, albums):
+        touch(collection, "Beatles/Help!/01.flac", "Beatles/Help!/Scans/front.jpg")
+        album = AlbumFactory.create(path="Beatles/Help!")
+
+        moved = trash.move_album_to_trash(album)
+
+        assert moved == "collection/Beatles/Help!"
+        assert (albums / "Beatles/Help!/01.flac").exists()
+        assert (albums / "Beatles/Help!/Scans/front.jpg").exists()
+        assert not (collection / "Beatles/Help!").exists()
+
+    def test_empty_artist_folder_removed_but_not_the_collection(self, collection):
+        touch(collection, "Beatles/Help!/01.flac")
+
+        trash.move_album_to_trash(AlbumFactory.create(path="Beatles/Help!"))
+
+        assert list(collection.iterdir()) == []
+
+    def test_artist_folder_with_other_album_kept(self, collection):
+        touch(collection, "Beatles/Help!/01.flac", "Beatles/Abbey Road/01.flac")
+
+        trash.move_album_to_trash(AlbumFactory.create(path="Beatles/Help!"))
+
+        assert (collection / "Beatles/Abbey Road/01.flac").exists()
+
+    def test_taken_name_gets_date(self, collection, albums):
+        touch(collection, "Beatles/Help!/01.flac")
+        touch(albums, "Beatles/Help!/earlier.flac")
+
+        moved = trash.move_album_to_trash(AlbumFactory.create(path="Beatles/Help!"))
+
+        assert moved is not None
+        assert STAMP.search(moved)
+        assert (albums / "Beatles/Help!/earlier.flac").exists()
+        assert (albums.parent / moved / "01.flac").exists()
+
+    def test_missing_folder_gives_nothing(self, collection, albums):
+        assert trash.move_album_to_trash(AlbumFactory.create(path="Beatles/Help!")) is None
+        assert not albums.exists()
 
 
 def test_rejected_folder_not_found_again(incoming):

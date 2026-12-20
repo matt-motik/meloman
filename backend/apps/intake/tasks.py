@@ -1,19 +1,20 @@
-"""Фоновые задачи приёмки: сканирование Incoming, разбор и перенос отклонённых в корзину."""
+"""Фоновые задачи приёмки: сканирование Incoming, разбор, корзина и добавление в коллекцию."""
 
 import logging
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any
 
-from celery import shared_task
+from celery import Task, shared_task
 from django.core.cache import cache
 from django.utils import timezone
 
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.core.models import ServiceSettings
+from apps.intake.adding import add_candidate
 from apps.intake.analysis import reset_stuck, run_analysis
 from apps.intake.models import Candidate, CandidateStatus
 from apps.intake.scanner import scan
@@ -31,16 +32,33 @@ LAST_RESULT_KEY = "intake:scan:last_result"
 # Если воркер упадёт посреди сканирования, блокировка снимется сама.
 SCAN_LOCK_SECONDS = 60 * 60
 
+ADDING_LOCK_KEY = "intake:adding:lock"
+# Добавление ограничено 35 минутами; блокировка живёт чуть дольше, чтобы упавший
+# воркер не держал очередь, а живой не потерял её раньше времени.
+ADDING_SOFT_LIMIT = 30 * 60
+ADDING_TIME_LIMIT = 35 * 60
+ADDING_LOCK_SECONDS = 40 * 60
+ADDING_RETRY_SECONDS = 30
+
 
 @contextmanager
-def scan_lock() -> Iterator[bool]:
-    """Блокировка «одно сканирование за раз»; отдаёт True, если удалось её взять."""
-    acquired = cache.add(SCAN_LOCK_KEY, timezone.now(), timeout=SCAN_LOCK_SECONDS)
+def _lock(key: str, seconds: int) -> Iterator[bool]:
+    acquired = cache.add(key, timezone.now(), timeout=seconds)
     try:
         yield acquired
     finally:
         if acquired:
-            cache.delete(SCAN_LOCK_KEY)
+            cache.delete(key)
+
+
+def scan_lock() -> AbstractContextManager[bool]:
+    """Блокировка «одно сканирование за раз»; отдаёт True, если удалось её взять."""
+    return _lock(SCAN_LOCK_KEY, SCAN_LOCK_SECONDS)
+
+
+def adding_lock() -> AbstractContextManager[bool]:
+    """Блокировка «одно добавление за раз»; отдаёт True, если удалось её взять."""
+    return _lock(ADDING_LOCK_KEY, ADDING_LOCK_SECONDS)
 
 
 def is_scan_running() -> bool:
@@ -137,16 +155,25 @@ def move_rejected(candidate_id: int) -> None:
     )
 
 
-@shared_task
-def add_to_collection(candidate_id: int) -> None:
-    """Добавляет принятый альбом в коллекцию: файлы, теги, обложка, обновление LMS.
+# Задача ставится в очередь заново, если воркер погиб на полпути (`acks_late`
+# и `reject_on_worker_lost`): `add_candidate` умеет продолжить с бэкапа или откатиться.
+@shared_task(
+    bind=True,
+    acks_late=True,
+    reject_on_worker_lost=True,
+    soft_time_limit=ADDING_SOFT_LIMIT,
+    time_limit=ADDING_TIME_LIMIT,
+)
+def add_to_collection(self: Task[[int], None], candidate_id: int) -> None:
+    """Добавляет принятый альбом в коллекцию: бэкап, нарезка, теги, перенос, записи в базе.
 
-    Пока кандидат остаётся в статусе «добавляется»: перенос файлов ещё не написан.
+    Альбомы добавляются по одному: они делят диск NAS, а два добавления одновременно
+    могли бы создать одного нового исполнителя дважды. Занято — задача ждёт и пробует снова.
     """
-    logger.warning(
-        "Добавление в коллекцию ещё не реализовано: кандидат %s остаётся в статусе «Добавляется»",
-        candidate_id,
-    )
+    with adding_lock() as acquired:
+        if not acquired:
+            raise self.retry(countdown=ADDING_RETRY_SECONDS, max_retries=None)
+        add_candidate(candidate_id)
 
 
 @shared_task

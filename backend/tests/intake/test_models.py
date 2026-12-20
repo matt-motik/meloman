@@ -1,9 +1,10 @@
 import pytest
 from django.db import IntegrityError, transaction
 
-from apps.intake.models import CandidateStatus, Proposal, ProposalField, ProposalSource
+from apps.intake.models import CandidateStatus, CoverSource, Proposal, ProposalField, ProposalSource
 from tests.factories import (
     AlbumFactory,
+    CandidateCoverFactory,
     CandidateFactory,
     CandidateTrackFactory,
     ProposalFactory,
@@ -201,3 +202,34 @@ class TestProposal:
         )
 
         assert str(proposal) == "Исполнитель: The Beatles (MusicBrainz, 95%)"
+
+
+class TestCandidateCover:
+    def test_one_selected_cover_per_candidate(self):
+        candidate = CandidateFactory.create()
+        CandidateCoverFactory.create(candidate=candidate, is_selected=True)
+        CandidateCoverFactory.create(candidate=candidate)
+
+        assert_integrity_error(
+            lambda: CandidateCoverFactory.create(candidate=candidate, is_selected=True)
+        )
+
+    def test_other_candidate_has_its_own_selected_cover(self):
+        CandidateCoverFactory.create(is_selected=True)
+        CandidateCoverFactory.create(is_selected=True)
+
+    def test_key(self):
+        folder = CandidateCoverFactory.build(path="Album/Scans/cover.jpg")
+        embedded = CandidateCoverFactory.build(source=CoverSource.EMBEDDED, path="Album/01.flac")
+        archive = CandidateCoverFactory.build(source=CoverSource.COVERARTARCHIVE, path="")
+
+        assert folder.key == "folder:Album/Scans/cover.jpg"
+        assert embedded.key == "embedded:Album/01.flac"
+        assert archive.key == "coverartarchive"
+
+    def test_str(self):
+        folder = CandidateCoverFactory.build(path="Album/cover.jpg")
+        archive = CandidateCoverFactory.build(source=CoverSource.COVERARTARCHIVE, path="")
+
+        assert str(folder) == "Папка альбома: Album/cover.jpg"
+        assert str(archive) == "Cover Art Archive"

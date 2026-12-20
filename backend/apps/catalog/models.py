@@ -46,6 +46,16 @@ class AudioFormat(models.TextChoices):
 
 DSD_FORMATS = frozenset({AudioFormat.DSF, AudioFormat.DFF})
 LOSSY_FORMATS = frozenset({AudioFormat.MP3, AudioFormat.AAC, AudioFormat.VORBIS, AudioFormat.OPUS})
+LOSSLESS_FORMATS = frozenset(
+    {
+        AudioFormat.FLAC,
+        AudioFormat.ALAC,
+        AudioFormat.WAV,
+        AudioFormat.AIFF,
+        AudioFormat.APE,
+        AudioFormat.WAVPACK,
+    }
+)
 
 
 def quality_label(
@@ -242,8 +252,9 @@ class Album(TimeStampedModel):
     )
     disc_total = models.PositiveSmallIntegerField("дисков всего", null=True, blank=True)
     musicbrainz_release_id = models.UUIDField("MusicBrainz ID релиза", null=True, blank=True)
-    path = models.CharField("папка", max_length=1000, unique=True)
+    path = models.CharField("папка", max_length=1000)
     has_cover = models.BooleanField("есть обложка", default=False)
+    cover_embedded = models.BooleanField("обложка в файлах", default=False)
     added_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="кто добавил",
@@ -289,6 +300,12 @@ class Album(TimeStampedModel):
                 condition=models.Q(deleted_at__isnull=True),
                 name="catalog_album_unique_active",
             ),
+            # Папка занята, пока альбом не в корзине: на её месте может лечь новое издание.
+            models.UniqueConstraint(
+                fields=["path"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="catalog_album_unique_path",
+            ),
             models.CheckConstraint(
                 condition=models.Q(year__isnull=True) | models.Q(year__range=(1000, 2100)),
                 name="catalog_album_year_range",
@@ -331,7 +348,9 @@ class Track(TimeStampedModel, AudioProperties):
         help_text="Как пишется в тег: «Daft Punk feat. Pharrell Williams».",
     )
     genre = models.CharField("жанр", max_length=100, blank=True, db_index=True)
-    path = models.CharField("файл", max_length=1000, unique=True)
+    # Не уникален: трек альбома из корзины хранит прежний путь, а на этом месте уже лежит
+    # новый альбом. Пути не путаются: папки активных альбомов уникальны.
+    path = models.CharField("файл", max_length=1000, db_index=True)
 
     class Meta:
         verbose_name = "трек"
