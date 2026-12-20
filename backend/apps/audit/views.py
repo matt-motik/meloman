@@ -4,10 +4,11 @@ from rest_framework import viewsets
 from apps.audit.filters import JournalFilter
 from apps.audit.models import JournalEntry
 from apps.audit.serializers import JournalEntrySerializer
+from apps.core.openapi import forbidden
 from apps.core.permissions import ModelPermissions
 
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
-NO_RIGHT = OpenApiResponse(description="Нет права на просмотр журнала.")
+NO_RIGHT = forbidden("Нет права на просмотр журнала.")
 
 
 @extend_schema_view(
@@ -22,6 +23,10 @@ NO_RIGHT = OpenApiResponse(description="Нет права на просмотр 
     ),
     retrieve=extend_schema(
         summary="Запись журнала",
+        description=(
+            "Одна запись: кто, когда и что сделал, над каким объектом; в `details` — "
+            "подробности, например что было и что стало. Доступна всем ролям."
+        ),
         responses={200: JournalEntrySerializer, 401: NO_TOKEN, 403: NO_RIGHT},
     ),
 )

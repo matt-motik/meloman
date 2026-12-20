@@ -1,6 +1,6 @@
 from typing import Any, cast, override
 
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiExample, OpenApiResponse, extend_schema
 from rest_framework import generics, serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -8,11 +8,26 @@ from rest_framework.response import Response
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.core.models import ServiceSettings
+from apps.core.openapi import field_errors, forbidden
 from apps.core.permissions import ModelPermissions
 from apps.core.serializers import ServiceSettingsSerializer
 
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
-OWNER_ONLY = OpenApiResponse(description="Настройки доступны только владельцу.")
+OWNER_ONLY = forbidden("Настройки доступны только владельцу.")
+SETTINGS_ERRORS = field_errors(
+    "SettingsErrors",
+    "incoming_path",
+    "collection_path",
+    "trash_path",
+    "backup_path",
+    "folder_template",
+    "case_style",
+    "lms_url",
+    "scan_interval_minutes",
+    "settle_minutes",
+    "embed_cover",
+    "non_field_errors",
+)
 
 
 @extend_schema(tags=["Настройки"])
@@ -57,7 +72,35 @@ class ServiceSettingsView(generics.RetrieveUpdateAPIView[ServiceSettings]):
         ),
         responses={
             200: ServiceSettingsSerializer,
-            400: OpenApiResponse(description="Неверный путь, шаблон или адрес LMS."),
+            400: OpenApiResponse(
+                SETTINGS_ERRORS,
+                description="Неверный путь, шаблон или адрес LMS.",
+                examples=[
+                    OpenApiExample(
+                        "Путь не абсолютный", value={"incoming_path": ["Нужен абсолютный путь."]}
+                    ),
+                    OpenApiExample(
+                        "Папки совпадают",
+                        value={
+                            "non_field_errors": [
+                                "Папки Incoming, коллекции, корзины и бэкапов должны быть разными."
+                            ]
+                        },
+                    ),
+                    OpenApiExample(
+                        "Неизвестная подстановка",
+                        value={
+                            "folder_template": [
+                                "Неизвестные подстановки: nope. Допустимы: {album}, {artist}, "
+                                "{disc}, {edition}, {genre}, {quality}, {title}, {track}, {year}."
+                            ]
+                        },
+                    ),
+                    OpenApiExample(
+                        "Неверный адрес LMS", value={"lms_url": ["Введите правильный URL."]}
+                    ),
+                ],
+            ),
             401: NO_TOKEN,
             403: OWNER_ONLY,
         },

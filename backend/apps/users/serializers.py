@@ -212,7 +212,9 @@ class UserSerializer(serializers.ModelSerializer[User]):
 class RoleSerializer(serializers.ModelSerializer[Group]):
     """Роль и её права."""
 
-    permissions = PermissionCodeField(many=True, read_only=True)
+    permissions = PermissionCodeField(
+        many=True, read_only=True, help_text="Права роли, например catalog.view_album."
+    )
 
     class Meta:
         model = Group

@@ -16,6 +16,7 @@ from rest_framework.response import Response
 
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
+from apps.core.openapi import forbidden
 from apps.core.permissions import ModelPermissions
 from apps.reports.filters import ReportFilter
 from apps.reports.models import Report, ReportStatus
@@ -28,9 +29,9 @@ from apps.users.models import User
 
 TAG = "Сообщения об ошибках"
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
-NO_VIEW_RIGHT = OpenApiResponse(description="Нет права просматривать сообщения об ошибках.")
-NOT_FOUND = OpenApiResponse(description="Сообщения нет.")
 MESSAGE = inline_serializer("ReportMessage", {"detail": serializers.CharField()})
+NO_VIEW_RIGHT = forbidden("Нет права просматривать сообщения об ошибках.", MESSAGE)
+NOT_FOUND = OpenApiResponse(description="Сообщения нет.")
 FIELD_ERRORS = inline_serializer(
     "ReportErrors",
     {
@@ -77,6 +78,10 @@ def _forbidden(example: str) -> OpenApiResponse:
     ),
     retrieve=extend_schema(
         summary="Карточка сообщения",
+        description=(
+            "Одно сообщение: альбом или трек, о котором оно, автор, описание, этап, кто взял "
+            "в работу и итог, если сообщение закрыто. Доступно всем ролям."
+        ),
         responses={200: ReportSerializer, 401: NO_TOKEN, 403: NO_VIEW_RIGHT, 404: NOT_FOUND},
     ),
 )
@@ -135,7 +140,7 @@ class ReportViewSet(viewsets.ReadOnlyModelViewSet[Report]):
                 ],
             ),
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права сообщать об ошибках."),
+            403: forbidden("Нет права сообщать об ошибках.", MESSAGE),
         },
     )
     def create(self, request: Request) -> Response:
@@ -166,7 +171,7 @@ class ReportViewSet(viewsets.ReadOnlyModelViewSet[Report]):
         responses={
             200: ReportSerializer,
             401: NO_TOKEN,
-            403: _forbidden("Нет права разбирать сообщения об ошибках."),
+            403: forbidden("Нет права разбирать сообщения об ошибках.", MESSAGE),
             404: NOT_FOUND,
             409: _conflict("Сообщение уже в работе у anna."),
         },
@@ -220,7 +225,7 @@ class ReportViewSet(viewsets.ReadOnlyModelViewSet[Report]):
                 FIELD_ERRORS,
                 description="Итог пустой или статус не `fixed` и не `rejected`.",
                 examples=[
-                    OpenApiExample("Нет итога", value={"resolution": ["Это поле обязательно."]})
+                    OpenApiExample("Нет итога", value={"resolution": ["Обязательное поле."]})
                 ],
             ),
             401: NO_TOKEN,
