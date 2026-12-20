@@ -60,6 +60,17 @@ class TestLogin:
         assert entry.details == {"username": "anna", "address": "127.0.0.1"}
         assert "wrong-password" not in str(entry.details) + entry.message
 
+    def test_address_from_nginx_header(self, api_client, user):
+        api_client.post(
+            LOGIN,
+            {"username": "anna", "password": DEFAULT_PASSWORD},
+            format="json",
+            HTTP_X_FORWARDED_FOR="192.168.1.20",
+        )
+
+        entry = JournalEntry.objects.get(action=JournalAction.LOGIN)
+        assert entry.details["address"] == "192.168.1.20"
+
     def test_blocked_user_cannot_login(self, api_client, user):
         user.is_active = False
         user.save()

@@ -1,0 +1,92 @@
+# Весь сервис одной командой: docker compose up -d
+# Переменные берутся из .env рядом с этим файлом, шаблон — .env.template.
+# Локально образ собирается из исходников: docker compose up -d --build
+# На NAS скачивается готовый: docker compose pull && docker compose up -d
+
+# Общее для web, worker и beat: один образ, разные команды.
+x-backend: &backend
+  image: ghcr.io/matt-motik/meloman:${IMAGE_TAG:-latest}
+  build: ./backend
+  restart: unless-stopped
+  # От владельца папки с музыкой: новые файлы коллекции остаются его файлами,
+  # и DSM с LMS работают с ними как раньше.
+  user: "${PUID:-1000}:${PGID:-1000}"
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://meloman:${POSTGRES_PASSWORD}@postgres:5432/meloman
+    REDIS_URL: redis://redis:6379/0
+  # Папка с музыкой подключается целиком: Incoming, коллекция и корзина должны
+  # быть на одном томе, иначе перенос альбома станет копированием.
+  volumes:
+    - ${MUSIC_ROOT:?укажите папку с музыкой в .env}:/music
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: meloman
+      POSTGRES_DB: meloman
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?укажите пароль базы в .env}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "meloman", "-d", "meloman"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 128m
+
+  web:
+    <<: *backend
+    volumes:
+      - ${MUSIC_ROOT}:/music
+      - static:/app/staticfiles
+    mem_limit: 512m
+
+  worker:
+    <<: *backend
+    command: celery -A config worker -l info -c 2
+    # Разбор и нарезка образов ffmpeg — самая тяжёлая работа сервиса.
+    mem_limit: 2g
+
+  beat:
+    <<: *backend
+    command: celery -A config beat -l info -s /tmp/celerybeat-schedule
+    mem_limit: 256m
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8090}:80"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - static:/static:ro
+      - ${MUSIC_ROOT}:/music:ro
+    depends_on:
+      web:
+        condition: service_started
+        # Nginx запоминает адрес web при старте. После пересоздания web, например
+        # при обновлении образа, его нужно перезапустить, иначе будет 502.
+        restart: true
+    mem_limit: 64m
+
+volumes:
+  postgres:
+  static:
