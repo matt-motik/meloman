@@ -1,5 +1,3 @@
-import logging
-
 import pytest
 from django.utils import timezone
 from rest_framework import status
@@ -8,7 +6,7 @@ from apps.audit.models import JournalAction, JournalEntry
 from apps.catalog.models import AudioFormat
 from apps.core.models import ServiceSettings
 from apps.intake import tasks, workflow
-from apps.intake.issues import IssueCode, error
+from apps.intake.issues import IssueCode, error, warning
 from apps.intake.models import (
     Candidate,
     CandidateStatus,
@@ -125,6 +123,19 @@ class TestAccept:
         assert entry.user == anna
         assert entry.object_id == candidate.pk
         add_to_collection.assert_called_once_with(candidate.pk)
+
+    def test_old_adding_failure_is_forgotten(self, anna, accept, add_to_collection):
+        # Прошлая попытка не удалась; это предупреждение — не ошибка, и подтверждать можно снова.
+        failed = warning(IssueCode.ADDING_FAILED, "Не удалось добавить в коллекцию. Диск занят.")
+        mixed = warning(IssueCode.ARCHIVE, "Архив не распаковывается автоматически.")
+        candidate = ready(anna, parse_errors=[failed, mixed])
+
+        response = accept(candidate)
+
+        assert response.status_code == status.HTTP_200_OK
+        candidate.refresh_from_db()
+        assert candidate.status == CandidateStatus.ADDING
+        assert candidate.parse_errors == [mixed]
 
     def test_selection_saved_in_same_request(self, anna, accept, add_to_collection):
         candidate = ready(anna, chosen_artist=None)
@@ -746,16 +757,21 @@ class TestAccess:
 
 
 class TestAddToCollection:
-    def test_task_leaves_candidate_waiting(self, anna, caplog):
+    def test_confirmation_starts_the_task(self, anna, accept, tmp_path):
+        service = ServiceSettings.load()
+        service.incoming_path = str(tmp_path)
+        service.save()
         candidate = ready(anna)
-        Candidate.objects.filter(pk=candidate.pk).update(status=CandidateStatus.ADDING)
 
-        with caplog.at_level(logging.WARNING):
-            tasks.add_to_collection(candidate.pk)
+        response = accept(candidate)
 
+        # Папки кандидата в Incoming нет, поэтому добавление тут же вернуло его в работу.
+        assert response.json()["status"] == CandidateStatus.ADDING
         candidate.refresh_from_db()
-        assert candidate.status == CandidateStatus.ADDING
-        assert "ещё не реализовано" in caplog.text
+        assert candidate.status == CandidateStatus.IN_PROGRESS
+        assert candidate.taken_by == anna
+        assert [i["code"] for i in candidate.parse_errors] == [IssueCode.ADDING_FAILED]
+        assert "больше нет" in candidate.parse_errors[0]["message"]
 
 
 class TestHistory:

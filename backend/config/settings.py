@@ -183,7 +183,7 @@ SPECTACULAR_SETTINGS = {
                 "ready → in_progress                      взять в работу\n"
                 "in_progress → ready                      вернуть в очередь\n"
                 "in_progress → adding → accepted          подтвердить → альбом в коллекции\n"
-                "adding → in_progress                     добавление не удалось\n"
+                "adding → in_progress                     не удалось: всё откатилось\n"
                 "ready | error | in_progress → rejected   отклонить\n"
                 "ready | error | in_progress → new        разобрать заново\n"
                 "```\n\n"

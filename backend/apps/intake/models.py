@@ -186,6 +186,12 @@ class Candidate(TimeStampedModel):
     trash_path = models.CharField(
         "папка в корзине", max_length=1000, blank=True, help_text="Для отклонённого кандидата."
     )
+    backup_path = models.CharField(
+        "бэкап на время добавления",
+        max_length=1000,
+        blank=True,
+        help_text="Относительно папки бэкапов; пусто, когда бэкапа нет.",
+    )
 
     class Meta:
         verbose_name = "кандидат"

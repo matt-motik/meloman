@@ -50,7 +50,13 @@ class CandidateAdmin(admin.ModelAdmin):
         "duplicate_candidate",
         "album",
     )
-    readonly_fields = ("fingerprint", "analysis_attempts", "created_at", "updated_at")
+    readonly_fields = (
+        "fingerprint",
+        "analysis_attempts",
+        "backup_path",
+        "created_at",
+        "updated_at",
+    )
     inlines = (CandidateTrackInline, ProposalInline)
 
 

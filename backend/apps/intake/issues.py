@@ -38,6 +38,7 @@ class IssueCode(StrEnum):
     CATALOG_NUMBER_MISMATCH = "catalog_number_mismatch"
     ANALYSIS_FAILED = "analysis_failed"
     ANALYSIS_INTERRUPTED = "analysis_interrupted"
+    ADDING_FAILED = "adding_failed"
 
 
 # Что значит каждый код — для документации API и подсказок во фронтенде.
@@ -71,6 +72,10 @@ ISSUE_DESCRIPTIONS = {
     ),
     IssueCode.ANALYSIS_FAILED: "Разбор упал с ошибкой — подробности в логе сервиса.",
     IssueCode.ANALYSIS_INTERRUPTED: "Разбор не успел закончиться и был прерван.",
+    IssueCode.ADDING_FAILED: (
+        "Альбом не удалось добавить в коллекцию — причина в сообщении; "
+        "поправьте и подтвердите снова."
+    ),
 }
 
 

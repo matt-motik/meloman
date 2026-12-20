@@ -7,7 +7,7 @@
 
 Ошибки переходов не знают про HTTP: API превращает `WrongStatusError` в 409,
 `NotAllowedError` — в 403. Здесь же живут и остальные переходы приёмки —
-подтверждение, отклонение, повторный разбор.
+подтверждение, отклонение, повторный разбор и конец добавления в коллекцию.
 """
 
 from collections import Counter
@@ -18,8 +18,9 @@ from django.utils import timezone
 
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
+from apps.catalog.models import Album
 from apps.intake.chosen import ChosenAlbum, ChosenTrack, chosen_album
-from apps.intake.issues import has_errors
+from apps.intake.issues import Issue, IssueCode, has_errors, warning
 from apps.intake.models import (
     Candidate,
     CandidateStatus,
@@ -310,7 +311,9 @@ def accept(candidate: Candidate, user: User) -> Candidate:
         problems = _acceptance_problems(locked)
         if problems:
             raise NotReadyError(problems)
-        if not _move(locked, status=CandidateStatus.ADDING, finished_by=user):
+        # Прошлая неудача к новой попытке не относится: её причину человек уже прочитал.
+        issues = _without_adding_failed(locked.parse_errors)
+        if not _move(locked, status=CandidateStatus.ADDING, finished_by=user, parse_errors=issues):
             raise WrongStatusError(_CHANGED)
         record(
             JournalAction.CANDIDATE_ACCEPT,
@@ -327,6 +330,59 @@ def accept(candidate: Candidate, user: User) -> Candidate:
         transaction.on_commit(lambda: add_to_collection.delay(candidate.pk))
     candidate.refresh_from_db()
     return candidate
+
+
+def finish_adding(candidate: Candidate, album: Album) -> None:
+    """Альбом добавлен в коллекцию: кандидат становится принятым.
+
+    Вызывается в той же транзакции, что записала альбом: если кандидата за это время
+    кто-то изменил, исключение откатит и запись альбома.
+
+    Args:
+        candidate: Кандидат в статусе «добавляется».
+        album: Созданный альбом.
+
+    Raises:
+        WrongStatusError: Кандидата успели изменить.
+    """
+    finished = _move(
+        candidate,
+        status=CandidateStatus.ACCEPTED,
+        finished_at=timezone.now(),
+        album=album,
+        parse_errors=_without_adding_failed(candidate.parse_errors),
+    )
+    if not finished:
+        raise WrongStatusError(_CHANGED)
+
+
+def fail_adding(candidate: Candidate, reason: str) -> None:
+    """Добавление не удалось: кандидат возвращается к тому, кто его подтвердил.
+
+    Причина остаётся в карточке предупреждением и в журнале. Если кандидата за это
+    время изменили, статус не трогается, а в журнал запись попадает всё равно.
+
+    Args:
+        candidate: Кандидат в статусе «добавляется».
+        reason: Что не получилось и что делать, по-человечески.
+    """
+    message = f"Не удалось добавить в коллекцию. {reason}"
+    issues = [
+        *_without_adding_failed(candidate.parse_errors),
+        warning(IssueCode.ADDING_FAILED, message, candidate.path),
+    ]
+    # Человек, который подтвердил, остаётся владельцем и сам решит, что дальше.
+    _move(candidate, status=CandidateStatus.IN_PROGRESS, finished_by=None, parse_errors=issues)
+    record(
+        JournalAction.ERROR,
+        target=candidate,
+        message=message,
+        details={"path": candidate.path},
+    )
+
+
+def _without_adding_failed(issues: list[Issue]) -> list[Issue]:
+    return [issue for issue in issues if issue["code"] != IssueCode.ADDING_FAILED]
 
 
 def _acceptance_problems(candidate: Candidate) -> dict[str, list[Any]]:
