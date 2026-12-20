@@ -1,11 +1,13 @@
+from copy import copy
 from itertools import groupby
 from operator import attrgetter
-from typing import Any
+from typing import Any, cast, override
 
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from apps.catalog.models import Album, Track
+from apps.catalog.files import layout_problems
+from apps.catalog.models import Album, Artist, Track
 
 
 class AlbumArtistSerializer(serializers.Serializer[Any]):
@@ -133,3 +135,100 @@ class TrackSerializer(DiscTrackSerializer):
             "format",
             "quality",
         )
+
+
+def changed_fields(instance: Album | Track, attrs: dict[str, Any]) -> dict[str, Any]:
+    """Поля из правки, значение которых отличается от сохранённого."""
+    return {name: value for name, value in attrs.items() if getattr(instance, name) != value}
+
+
+class AlbumUpdateSerializer(serializers.ModelSerializer[Album]):
+    """Правка альбома; в ответ отдаётся карточка альбома."""
+
+    artist = serializers.PrimaryKeyRelatedField(
+        queryset=Artist.objects.active(),
+        error_messages={"does_not_exist": "Такого исполнителя в словаре нет."},
+        help_text="ID исполнителя из словаря; удалённого выбрать нельзя.",
+    )
+    country = serializers.RegexField(
+        r"^[A-Za-z]{2}$",
+        allow_blank=True,
+        error_messages={"invalid": "Страна — две латинские буквы, например JP или US."},
+        help_text="Код страны издания, любой регистр; приводится к верхнему. Пусто — без страны.",
+    )
+
+    class Meta:
+        model = Album
+        fields = (
+            "title",
+            "year",
+            "genre",
+            "edition",
+            "release_year",
+            "country",
+            "label",
+            "catalog_number",
+            "artist",
+        )
+
+    def validate_country(self, value: str) -> str:
+        """Код страны — в верхнем регистре."""
+        return value.upper()
+
+    @override
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Проверяет, что такого альбома в коллекции ещё нет, а папка по шаблону свободна."""
+        album = copy(cast(Album, self.instance))
+        if not changed_fields(album, attrs):
+            return attrs
+        for name, value in attrs.items():
+            setattr(album, name, value)
+        twin = Album.objects.active().filter(
+            artist=album.artist,
+            title__iexact=album.title,
+            edition=album.edition,
+            quality=album.quality,
+        )
+        if twin.exclude(pk=album.pk).exists():
+            raise serializers.ValidationError(
+                "В коллекции уже есть этот альбом с тем же изданием и качеством."
+            )
+        if problems := layout_problems(album):
+            raise serializers.ValidationError(problems)
+        return attrs
+
+    @override
+    def to_representation(self, instance: Album) -> Any:
+        return AlbumDetailSerializer(instance, context=self.context).data
+
+
+class TrackUpdateSerializer(serializers.ModelSerializer[Track]):
+    """Правка трека; в ответ отдаётся трек."""
+
+    class Meta:
+        model = Track
+        fields = ("title", "artist_display", "genre", "disc_number", "track_number")
+        extra_kwargs = {"disc_number": {"min_value": 1}, "track_number": {"min_value": 1}}
+
+    @override
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Проверяет, что позиция (диск и номер) свободна и папка альбома по шаблону не занята."""
+        track = copy(cast(Track, self.instance))
+        if not changed_fields(track, attrs):
+            return attrs
+        for name, value in attrs.items():
+            setattr(track, name, value)
+        album = track.album
+        others = album.tracks.exclude(pk=track.pk)
+        if others.filter(disc_number=track.disc_number, track_number=track.track_number).exists():
+            raise serializers.ValidationError(
+                f"На диске {track.disc_number} уже есть трек с номером {track.track_number}."
+            )
+        # Раскладка считается по всем трекам альбома, а этот — с новыми значениями.
+        if problems := layout_problems(album, [track, *others]):
+            raise serializers.ValidationError(problems)
+        return attrs
+
+    @override
+    def to_representation(self, instance: Track) -> Any:
+        return TrackSerializer(instance, context=self.context).data

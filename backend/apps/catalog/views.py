@@ -1,6 +1,7 @@
 from pathlib import Path
-from typing import override
+from typing import Any, cast, override
 
+from django.db import transaction
 from django.db.models import Count, QuerySet, Value
 from django.db.models.functions import Coalesce, Lower, NullIf
 from django.http import FileResponse, Http404
@@ -10,17 +11,28 @@ from drf_spectacular.utils import (
     OpenApiResponse,
     extend_schema,
     extend_schema_view,
+    inline_serializer,
 )
-from rest_framework import serializers, viewsets
+from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audit.journal import record
+from apps.audit.models import JournalAction
 from apps.catalog.filters import AlbumFilter, TrackFilter
 from apps.catalog.genres import known_genres
-from apps.catalog.models import Album, Track
-from apps.catalog.serializers import AlbumDetailSerializer, AlbumSerializer, TrackSerializer
+from apps.catalog.models import Album, Artist, Track
+from apps.catalog.serializers import (
+    AlbumDetailSerializer,
+    AlbumSerializer,
+    AlbumUpdateSerializer,
+    TrackSerializer,
+    TrackUpdateSerializer,
+    changed_fields,
+)
+from apps.catalog.tasks import sync_album_files
 from apps.core.models import ServiceSettings
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake.covers import COVER_FILE
@@ -28,6 +40,63 @@ from apps.intake.covers import COVER_FILE
 TAG = "Медиатека"
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
 NO_VIEW_RIGHT = OpenApiResponse(description="Нет права просматривать медиатеку.")
+NO_EDIT_RIGHT = OpenApiResponse(description="Нет права изменять альбомы и треки.")
+EDIT_ERRORS = inline_serializer(
+    "EditErrors",
+    {"non_field_errors": serializers.ListField(child=serializers.CharField(), required=False)},
+)
+# Для описаний обеих правок: что происходит с файлами.
+FILES_FOLLOW = (
+    "База меняется сразу, и в ответе уже новые значения. Папка и файлы переименуются "
+    "по шаблону из настроек, а теги перепишутся позже, в фоне: пока это не случилось, "
+    "`path` альбома прежний. Смена шаблона в настройках лежащие альбомы не переименовывает — "
+    "альбом переедет, когда его или его трек изменят. В журнал идёт запись с прежними и "
+    "новыми значениями; если ничего не изменилось, не происходит ничего. "
+    "Нужна роль «Редактирование»."
+)
+
+
+def _save_edit(
+    request: Request,
+    serializer: serializers.BaseSerializer[Any],
+    instance: Album | Track,
+    album_id: int,
+    message: str,
+) -> None:
+    """Сохраняет правку альбома или трека, пишет её в журнал и ставит в очередь файлы.
+
+    Если ничего не изменилось, не делает ничего: ни записи в журнале, ни задачи.
+
+    Args:
+        request: Запрос: от него берётся пользователь для журнала.
+        serializer: Сериализатор правки с проверенными данными.
+        instance: Что правится.
+        album_id: Альбом, чьи папка и файлы должны подтянуться за правкой.
+        message: Описание для журнала.
+    """
+    changes = changed_fields(instance, serializer.validated_data)
+    if not changes:
+        return
+    before = {name: _plain(getattr(instance, name)) for name in changes}
+    with transaction.atomic():
+        serializer.save()
+        record(
+            JournalAction.UPDATE,
+            user=request.user,
+            target=instance,
+            message=message,
+            details={
+                "before": before,
+                "after": {name: _plain(value) for name, value in changes.items()},
+            },
+        )
+        # Задача стартует, только когда правка уже в базе: иначе она увидит старые значения.
+        transaction.on_commit(lambda: sync_album_files.delay(album_id))
+
+
+def _plain(value: Any) -> Any:
+    """Значение для журнала: исполнитель — своим именем."""
+    return value.name if isinstance(value, Artist) else value
 
 
 @extend_schema(tags=[TAG])
@@ -85,10 +154,58 @@ class GenreListView(APIView):
             404: OpenApiResponse(description="Альбома нет или он в корзине."),
         },
     ),
+    partial_update=extend_schema(
+        summary="Изменить альбом",
+        description=(
+            "Название, год, жанр, издание, данные издания (год, страна, лейбл, каталожный "
+            "номер) и исполнитель — ID из словаря, удалённого исполнителя выбрать нельзя. "
+            "Присылать нужно только изменившиеся поля. Страна — две латинские буквы в любом "
+            "регистре, хранится в верхнем; пустая строка убирает страну.\n\n"
+            "Нельзя сделать альбом таким же, как другой в коллекции: исполнитель, название "
+            "без учёта регистра, издание и качество не должны совпасть. Нельзя и занять папку, "
+            "которая уже есть на диске или у другого альбома. Ошибки всего альбома приходят "
+            "в `non_field_errors`.\n\n" + FILES_FOLLOW
+        ),
+        request=AlbumUpdateSerializer,
+        responses={
+            200: AlbumDetailSerializer,
+            400: OpenApiResponse(
+                EDIT_ERRORS,
+                description=(
+                    "Неверное значение поля — ошибка под его именем; альбом повторяет другой "
+                    "или папка занята — в `non_field_errors`."
+                ),
+                examples=[
+                    OpenApiExample(
+                        "Папка занята",
+                        value={
+                            "non_field_errors": ["Папка «The Beatles/1965 - Help!» уже занята."]
+                        },
+                    ),
+                    OpenApiExample(
+                        "Такой альбом есть",
+                        value={
+                            "non_field_errors": [
+                                "В коллекции уже есть этот альбом с тем же изданием и качеством."
+                            ]
+                        },
+                    ),
+                    OpenApiExample(
+                        "Неверная страна",
+                        value={"country": ["Страна — две латинские буквы, например JP или US."]},
+                    ),
+                ],
+            ),
+            401: NO_TOKEN,
+            403: NO_EDIT_RIGHT,
+            404: OpenApiResponse(description="Альбома нет или он в корзине."),
+        },
+    ),
 )
 @extend_schema(tags=[TAG])
-class AlbumViewSet(viewsets.ReadOnlyModelViewSet[Album]):
+class AlbumViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Album]):
     permission_classes = (ModelPermissions,)
+    http_method_names = ("get", "patch", "options", "head")
     action_permissions = {"cover": ("catalog.view_album",)}
     filterset_class = AlbumFilter
     # Поиск по трекам идёт подзапросом, поэтому альбом не двоится, а счётчик треков верный.
@@ -107,7 +224,8 @@ class AlbumViewSet(viewsets.ReadOnlyModelViewSet[Album]):
                 artist_sort=Lower(Coalesce(NullIf("artist__sort_name", Value("")), "artist__name")),
             )
         )
-        if self.action == "retrieve":
+        # Правка отвечает карточкой альбома, ей нужно то же, что и просмотру.
+        if self.action in ("retrieve", "partial_update"):
             queryset = queryset.select_related("added_by").prefetch_related("tracks")
         return queryset
 
@@ -115,7 +233,14 @@ class AlbumViewSet(viewsets.ReadOnlyModelViewSet[Album]):
     def get_serializer_class(self) -> type[serializers.BaseSerializer[Album]]:
         if self.action == "retrieve":
             return AlbumDetailSerializer
+        if self.action == "partial_update":
+            return AlbumUpdateSerializer
         return AlbumSerializer
+
+    @override
+    def perform_update(self, serializer: serializers.BaseSerializer[Album]) -> None:
+        album = cast(Album, serializer.instance)
+        _save_edit(self.request, serializer, album, album.pk, "Изменён альбом")
 
     @extend_schema(
         summary="Обложка альбома",
@@ -167,14 +292,55 @@ class AlbumViewSet(viewsets.ReadOnlyModelViewSet[Album]):
             404: OpenApiResponse(description="Трека нет или его альбом в корзине."),
         },
     ),
+    partial_update=extend_schema(
+        summary="Изменить трек",
+        description=(
+            "Название, исполнитель строкой (как он пишется в тег), жанр, диск и номер. "
+            "Присылать нужно только изменившиеся поля. Позиция — диск и номер — не должна "
+            "быть занята другим треком альбома: чтобы поменять два трека местами, один "
+            "нужно сначала перенести на свободный номер. Ошибки трека целиком приходят "
+            "в `non_field_errors`.\n\n" + FILES_FOLLOW
+        ),
+        request=TrackUpdateSerializer,
+        responses={
+            200: TrackSerializer,
+            400: OpenApiResponse(
+                EDIT_ERRORS,
+                description=(
+                    "Неверное значение поля — ошибка под его именем; позиция занята или папка "
+                    "альбома по шаблону не строится — в `non_field_errors`."
+                ),
+                examples=[
+                    OpenApiExample(
+                        "Позиция занята",
+                        value={"non_field_errors": ["На диске 1 уже есть трек с номером 3."]},
+                    ),
+                ],
+            ),
+            401: NO_TOKEN,
+            403: NO_EDIT_RIGHT,
+            404: OpenApiResponse(description="Трека нет или его альбом в корзине."),
+        },
+    ),
 )
 @extend_schema(tags=[TAG])
-class TrackViewSet(viewsets.ReadOnlyModelViewSet[Track]):
+class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]):
     queryset = Track.objects.filter(album__deleted_at__isnull=True).select_related(
         "album", "album__artist"
     )
-    serializer_class = TrackSerializer
     permission_classes = (ModelPermissions,)
+    http_method_names = ("get", "patch", "options", "head")
     filterset_class = TrackFilter
     search_fields = ("title", "artist_display", "album__artist__name")
     ordering_fields = ("title", "created_at")
+
+    @override
+    def get_serializer_class(self) -> type[serializers.BaseSerializer[Track]]:
+        if self.action == "partial_update":
+            return TrackUpdateSerializer
+        return TrackSerializer
+
+    @override
+    def perform_update(self, serializer: serializers.BaseSerializer[Track]) -> None:
+        track = cast(Track, serializer.instance)
+        _save_edit(self.request, serializer, track, track.album_id, "Изменён трек")

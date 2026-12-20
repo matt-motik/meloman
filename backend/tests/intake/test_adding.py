@@ -22,6 +22,7 @@ from apps.audio.writer import TagWriteError
 from apps.audit.models import JournalAction, JournalEntry
 from apps.catalog import tasks as lms_tasks
 from apps.catalog.models import Album, Artist, ArtistAlias, Track, TrackArtist
+from apps.core import locks
 from apps.core.files import NotEnoughSpaceError
 from apps.core.models import ServiceSettings
 from apps.intake import adding, tasks, workflow
@@ -1908,20 +1909,20 @@ class TestTask:
         tasks.add_to_collection(candidate.pk)
 
         assert_added(candidate)
-        assert cache.get(tasks.ADDING_LOCK_KEY) is None
+        assert cache.get(locks.COLLECTION_LOCK_KEY) is None
 
     def test_waits_while_another_album_is_being_added(self, folders, anna, mocker):
         put_tracks(folders, "Help!")
         candidate = adding_candidate(anna, "Help!", name="The Beatles")
         retry = mocker.patch.object(tasks.add_to_collection, "retry", side_effect=Retry())
-        with tasks.adding_lock() as acquired:
+        with locks.collection_lock() as acquired:
             assert acquired
 
             with pytest.raises(Retry):
                 tasks.add_to_collection(candidate.pk)
 
             # Занятая блокировка не снимается чужой задачей.
-            assert cache.get(tasks.ADDING_LOCK_KEY) is not None
+            assert cache.get(locks.COLLECTION_LOCK_KEY) is not None
         retry.assert_called_once_with(countdown=30, max_retries=None)
         candidate.refresh_from_db()
         assert candidate.status == CandidateStatus.ADDING
@@ -1935,10 +1936,10 @@ class TestTask:
 
         tasks.add_to_collection(candidate.pk)
 
-        assert cache.get(tasks.ADDING_LOCK_KEY) is None
+        assert cache.get(locks.COLLECTION_LOCK_KEY) is None
 
     def test_lock_outlives_the_time_limit(self):
-        assert tasks.ADDING_LOCK_SECONDS > tasks.ADDING_TIME_LIMIT > tasks.ADDING_SOFT_LIMIT
+        assert locks.COLLECTION_LOCK_SECONDS > tasks.ADDING_TIME_LIMIT > tasks.ADDING_SOFT_LIMIT
 
     def test_task_options(self):
         task = tasks.add_to_collection
