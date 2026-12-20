@@ -173,6 +173,10 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {
         "DuplicateDecisionEnum": "apps.intake.models.DuplicateDecision",
         "CoverSourceEnum": "apps.intake.models.CoverSource",
+        # У кандидата и у сообщения об ошибке поле `status` — без своих имён схема
+        # назвала бы перечисления по хешу.
+        "CandidateStatusEnum": "apps.intake.models.CandidateStatus",
+        "ReportStatusEnum": "apps.reports.models.ReportStatus",
     },
     # Порядок разделов в Swagger — как идёт работа с сервисом.
     "TAGS": [
@@ -196,6 +200,14 @@ SPECTACULAR_SETTINGS = {
             ),
         },
         {"name": "Медиатека"},
+        {
+            "name": "Исполнители",
+            "description": (
+                "Словарь эталонных имён исполнителей и их псевдонимов: по нему разбор "
+                "узнаёт исполнителя в папках и тегах."
+            ),
+        },
+        {"name": "Сообщения об ошибках"},
         {"name": "Журнал"},
         {"name": "Пользователи"},
         {"name": "Настройки"},

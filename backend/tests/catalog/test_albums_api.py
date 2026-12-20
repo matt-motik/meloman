@@ -1,0 +1,390 @@
+import uuid
+
+import pytest
+from django.utils import timezone
+from rest_framework import status
+
+from apps.catalog.models import AudioFormat
+from apps.core.models import ServiceSettings
+from apps.intake.covers import COVER_FILE
+from apps.users.roles import Role
+from tests.factories import AlbumFactory, ArtistFactory, TrackFactory
+from tests.images import image_bytes
+
+pytestmark = pytest.mark.django_db
+
+ALBUMS = "/api/v1/albums/"
+
+
+@pytest.fixture
+def api(make_user, client_for):
+    return client_for(make_user(Role.LISTENER))
+
+
+@pytest.fixture
+def collection(tmp_path):
+    service = ServiceSettings.load()
+    service.collection_path = str(tmp_path)
+    service.save()
+    return tmp_path
+
+
+def results(response):
+    assert response.status_code == status.HTTP_200_OK
+    return response.json()["results"]
+
+
+def titles(response):
+    return [album["title"] for album in results(response)]
+
+
+def put_cover(collection, album, content=None):
+    """Кладёт обложку в папку альбома и возвращает её байты."""
+    content = content or image_bytes(600, 400)
+    file = collection / album.path / COVER_FILE
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(content)
+    return content
+
+
+class TestList:
+    def test_format(self, api):
+        artist = ArtistFactory.create(name="Beck", disambiguation="американский музыкант")
+        album = AlbumFactory.create(
+            artist=artist,
+            title="Odelay",
+            year=1996,
+            genre="Alternative",
+            edition="1996, DGC, US",
+            quality="FLAC 16-44",
+            has_cover=True,
+        )
+        TrackFactory.create_batch(3, album=album)
+
+        item = results(api.get(ALBUMS))[0]
+
+        assert item.pop("created_at")
+        assert item == {
+            "id": album.pk,
+            "artist": {
+                "id": artist.pk,
+                "name": "Beck",
+                "disambiguation": "американский музыкант",
+            },
+            "title": "Odelay",
+            "year": 1996,
+            "genre": "Alternative",
+            "edition": "1996, DGC, US",
+            "quality": "FLAC 16-44",
+            "track_count": 3,
+            "has_cover": True,
+        }
+
+    def test_pagination(self, api):
+        AlbumFactory.create_batch(51)
+
+        first = api.get(ALBUMS).json()
+        small = api.get(ALBUMS, {"page_size": 10}).json()
+
+        assert first["count"] == 51
+        assert len(first["results"]) == 50
+        assert small["count"] == 51
+        assert len(small["results"]) == 10
+
+    def test_trashed_album_is_hidden(self, api):
+        AlbumFactory.create(title="В коллекции")
+        AlbumFactory.create(title="В корзине", deleted_at=timezone.now())
+
+        response = api.get(ALBUMS)
+
+        assert titles(response) == ["В коллекции"]
+        assert response.json()["count"] == 1
+
+
+class TestSearch:
+    def test_by_album_title(self, api):
+        AlbumFactory.create(title="Abbey Road")
+        AlbumFactory.create(title="Revolver")
+
+        assert titles(api.get(ALBUMS, {"search": "abbey"})) == ["Abbey Road"]
+
+    def test_by_artist_name(self, api):
+        AlbumFactory.create(title="Abbey Road", artist=ArtistFactory.create(name="The Beatles"))
+        AlbumFactory.create(title="Wish You Were Here", artist=ArtistFactory.create(name="Pink"))
+
+        assert titles(api.get(ALBUMS, {"search": "beatles"})) == ["Abbey Road"]
+
+    def test_by_track_title(self, api):
+        album = AlbumFactory.create(title="Abbey Road")
+        TrackFactory.create(album=album, title="Come Together")
+        TrackFactory.create(album=AlbumFactory.create(title="Revolver"), title="Taxman")
+
+        assert titles(api.get(ALBUMS, {"search": "come together"})) == ["Abbey Road"]
+
+    def test_several_matching_tracks_give_one_album(self, api):
+        album = AlbumFactory.create(title="Abbey Road")
+        for number, title in enumerate(("Love one", "Love two", "Love three", "Other"), start=1):
+            TrackFactory.create(album=album, track_number=number, title=title)
+
+        albums = results(api.get(ALBUMS, {"search": "love"}))
+
+        assert [album["title"] for album in albums] == ["Abbey Road"]
+        # Считаются все треки альбома, не только найденные.
+        assert albums[0]["track_count"] == 4
+
+    def test_every_word_must_match(self, api):
+        beatles = ArtistFactory.create(name="The Beatles")
+        AlbumFactory.create(title="Abbey Road", artist=beatles)
+        AlbumFactory.create(title="Revolver", artist=beatles)
+
+        assert titles(api.get(ALBUMS, {"search": "beatles revolver"})) == ["Revolver"]
+
+    def test_trashed_album_is_not_found(self, api):
+        AlbumFactory.create(title="Abbey Road", deleted_at=timezone.now())
+
+        assert titles(api.get(ALBUMS, {"search": "abbey"})) == []
+
+
+class TestFilters:
+    def test_by_artist(self, api):
+        wanted = ArtistFactory.create()
+        AlbumFactory.create(title="Мой", artist=wanted)
+        AlbumFactory.create(title="Чужой")
+
+        assert titles(api.get(ALBUMS, {"artist": wanted.pk})) == ["Мой"]
+
+    def test_by_genre_ignores_case(self, api):
+        AlbumFactory.create(title="Тяжёлый", genre="Heavy Metal")
+        AlbumFactory.create(title="Лёгкий", genre="Pop")
+
+        assert titles(api.get(ALBUMS, {"genre": "heavy metal"})) == ["Тяжёлый"]
+        # Не подстрока: «Metal» — другой жанр.
+        assert titles(api.get(ALBUMS, {"genre": "metal"})) == []
+
+    def test_by_year(self, api):
+        AlbumFactory.create(title="Семидесятый", year=1970)
+        AlbumFactory.create(title="Шестьдесят пятый", year=1965)
+
+        assert titles(api.get(ALBUMS, {"year": 1970})) == ["Семидесятый"]
+
+    def test_by_format_lists_album_once(self, api):
+        mixed = AlbumFactory.create(title="Смешанный")
+        TrackFactory.create(album=mixed, track_number=1, format=AudioFormat.FLAC)
+        TrackFactory.create(album=mixed, track_number=2, format=AudioFormat.FLAC)
+        TrackFactory.create(album=mixed, track_number=3, format=AudioFormat.MP3)
+        only_flac = AlbumFactory.create(title="Только FLAC")
+        TrackFactory.create(album=only_flac, format=AudioFormat.FLAC)
+        only_mp3 = AlbumFactory.create(title="Только MP3")
+        TrackFactory.create(album=only_mp3, format=AudioFormat.MP3)
+
+        flac = {a["title"]: a for a in results(api.get(ALBUMS, {"audio_format": "flac"}))}
+        mp3 = {a["title"]: a for a in results(api.get(ALBUMS, {"audio_format": "mp3"}))}
+
+        assert sorted(flac) == ["Смешанный", "Только FLAC"]
+        assert sorted(mp3) == ["Смешанный", "Только MP3"]
+        # Счётчик — все треки альбома, а не треки нужного формата.
+        assert flac["Смешанный"]["track_count"] == 3
+
+    def test_unknown_format_is_rejected(self, api):
+        response = api.get(ALBUMS, {"audio_format": "xyz"})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+class TestOrdering:
+    def test_artist_sort_uses_sort_name(self, api):
+        cream = ArtistFactory.create(name="Cream")
+        beatles = ArtistFactory.create(name="The Beatles", sort_name="Beatles, The")
+        AlbumFactory.create(title="Wheels of Fire", artist=cream)
+        AlbumFactory.create(title="Abbey Road", artist=beatles)
+
+        response = api.get(ALBUMS, {"ordering": "artist_sort"})
+
+        assert titles(response) == ["Abbey Road", "Wheels of Fire"]
+
+    def test_artist_sort_without_sort_name_goes_by_name_ignoring_case(self, api):
+        for name in ("cream", "Beck", "ABBA"):
+            AlbumFactory.create(title=name, artist=ArtistFactory.create(name=name))
+
+        response = api.get(ALBUMS, {"ordering": "artist_sort"})
+
+        assert titles(response) == ["ABBA", "Beck", "cream"]
+
+    def test_artist_sort_descending(self, api):
+        for name in ("Beck", "Cream"):
+            AlbumFactory.create(title=name, artist=ArtistFactory.create(name=name))
+
+        assert titles(api.get(ALBUMS, {"ordering": "-artist_sort"})) == ["Cream", "Beck"]
+
+    def test_default_is_by_artist_year_and_title(self, api):
+        cream = ArtistFactory.create(name="Cream")
+        beck = ArtistFactory.create(name="Beck")
+        AlbumFactory.create(title="Б", artist=cream, year=1968)
+        AlbumFactory.create(title="В", artist=beck, year=1996)
+        AlbumFactory.create(title="Г", artist=beck, year=1994)
+        AlbumFactory.create(title="Д", artist=beck, year=1994)
+
+        assert titles(api.get(ALBUMS)) == ["Г", "Д", "В", "Б"]
+
+    def test_by_year(self, api):
+        AlbumFactory.create(title="Поздний", year=1996)
+        AlbumFactory.create(title="Ранний", year=1965)
+
+        assert titles(api.get(ALBUMS, {"ordering": "year"})) == ["Ранний", "Поздний"]
+        assert titles(api.get(ALBUMS, {"ordering": "-year"})) == ["Поздний", "Ранний"]
+
+    def test_by_title(self, api):
+        AlbumFactory.create(title="Revolver")
+        AlbumFactory.create(title="Abbey Road")
+
+        assert titles(api.get(ALBUMS, {"ordering": "title"})) == ["Abbey Road", "Revolver"]
+
+
+class TestCard:
+    def test_edition_and_discs(self, make_user, client_for):
+        user = make_user(Role.LISTENER, username="anna")
+        artist = ArtistFactory.create(name="The Beatles")
+        mb_id = uuid.uuid4()
+        album = AlbumFactory.create(
+            artist=artist,
+            title="The Beatles",
+            year=1968,
+            genre="Rock",
+            edition="2018, Apple, EU, Remastered",
+            release_year=2018,
+            country="XE",
+            label="Apple",
+            catalog_number="0602567572327",
+            quality="FLAC 24-96",
+            disc_total=2,
+            musicbrainz_release_id=mb_id,
+            path="The Beatles/1968 - The Beatles",
+            has_cover=True,
+            cover_embedded=True,
+            added_by=user,
+        )
+        # Создаются вперемешку: карточка сама расставляет диски и треки по номерам.
+        second = TrackFactory.create(album=album, disc_number=2, track_number=1, title="Birthday")
+        last = TrackFactory.create(
+            album=album, disc_number=1, track_number=2, title="Dear Prudence"
+        )
+        first = TrackFactory.create(
+            album=album,
+            disc_number=1,
+            track_number=1,
+            title="Back in the U.S.S.R.",
+            artist_display="The Beatles",
+            genre="Rock",
+            duration_ms=163_000,
+            format=AudioFormat.FLAC,
+            sample_rate=96_000,
+            bit_depth=24,
+        )
+
+        response = client_for(user).get(f"{ALBUMS}{album.pk}/")
+
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        assert data.pop("created_at")
+        discs = data.pop("discs")
+        assert data == {
+            "id": album.pk,
+            "artist": {"id": artist.pk, "name": "The Beatles", "disambiguation": ""},
+            "title": "The Beatles",
+            "year": 1968,
+            "genre": "Rock",
+            "edition": "2018, Apple, EU, Remastered",
+            "quality": "FLAC 24-96",
+            "track_count": 3,
+            "has_cover": True,
+            "release_year": 2018,
+            "country": "XE",
+            "label": "Apple",
+            "catalog_number": "0602567572327",
+            "disc_total": 2,
+            "musicbrainz_release_id": str(mb_id),
+            "path": "The Beatles/1968 - The Beatles",
+            "cover_embedded": True,
+            "added_by": {"id": user.pk, "username": "anna"},
+        }
+        assert [(disc["number"], [t["id"] for t in disc["tracks"]]) for disc in discs] == [
+            (1, [first.pk, last.pk]),
+            (2, [second.pk]),
+        ]
+        assert discs[0]["tracks"][0] == {
+            "id": first.pk,
+            "track_number": 1,
+            "title": "Back in the U.S.S.R.",
+            "artist_display": "The Beatles",
+            "genre": "Rock",
+            "duration_ms": 163_000,
+            "duration": "2:43",
+            "format": "flac",
+            "quality": "FLAC 24-96",
+        }
+
+    def test_album_without_tracks_and_author(self, api):
+        album = AlbumFactory.create(added_by=None)
+
+        data = api.get(f"{ALBUMS}{album.pk}/").json()
+
+        assert data["added_by"] is None
+        assert data["discs"] == []
+        assert data["track_count"] == 0
+
+    def test_trashed_album_is_not_found(self, api):
+        album = AlbumFactory.create(deleted_at=timezone.now())
+
+        assert api.get(f"{ALBUMS}{album.pk}/").status_code == status.HTTP_404_NOT_FOUND
+
+
+class TestCover:
+    def test_returns_file_as_is(self, api, collection):
+        album = AlbumFactory.create(has_cover=True)
+        content = put_cover(collection, album)
+
+        response = api.get(f"{ALBUMS}{album.pk}/cover/")
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response["Content-Type"] == "image/jpeg"
+        assert b"".join(response.streaming_content) == content
+
+    def test_album_without_cover_is_not_found(self, api, collection):
+        album = AlbumFactory.create(has_cover=False)
+        put_cover(collection, album)
+
+        assert api.get(f"{ALBUMS}{album.pk}/cover/").status_code == status.HTTP_404_NOT_FOUND
+
+    def test_missing_file_is_not_found(self, api, collection):
+        album = AlbumFactory.create(has_cover=True)
+
+        assert api.get(f"{ALBUMS}{album.pk}/cover/").status_code == status.HTTP_404_NOT_FOUND
+
+    def test_trashed_album_is_not_found(self, api, collection):
+        album = AlbumFactory.create(has_cover=True, deleted_at=timezone.now())
+        put_cover(collection, album)
+
+        assert api.get(f"{ALBUMS}{album.pk}/cover/").status_code == status.HTTP_404_NOT_FOUND
+
+
+@pytest.fixture
+def card_urls(collection):
+    album = AlbumFactory.create(has_cover=True)
+    put_cover(collection, album)
+    return [ALBUMS, f"{ALBUMS}{album.pk}/", f"{ALBUMS}{album.pk}/cover/"]
+
+
+class TestPermissions:
+    def test_listener_reads_everything(self, api, card_urls):
+        for url in card_urls:
+            assert api.get(url).status_code == status.HTTP_200_OK, url
+
+    def test_user_without_roles_is_forbidden(self, make_user, client_for, card_urls):
+        api = client_for(make_user())
+
+        for url in card_urls:
+            assert api.get(url).status_code == status.HTTP_403_FORBIDDEN, url
+
+    def test_anonymous_is_unauthorized(self, api_client, card_urls):
+        for url in card_urls:
+            assert api_client.get(url).status_code == status.HTTP_401_UNAUTHORIZED, url

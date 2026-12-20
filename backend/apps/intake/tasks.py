@@ -1,8 +1,7 @@
 """Фоновые задачи приёмки: сканирование Incoming, разбор, корзина и добавление в коллекцию."""
 
 import logging
-from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any
@@ -13,6 +12,7 @@ from django.utils import timezone
 
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
+from apps.core.locks import cache_lock, collection_lock
 from apps.core.models import ServiceSettings
 from apps.intake.adding import add_candidate
 from apps.intake.analysis import reset_stuck, run_analysis
@@ -32,33 +32,15 @@ LAST_RESULT_KEY = "intake:scan:last_result"
 # Если воркер упадёт посреди сканирования, блокировка снимется сама.
 SCAN_LOCK_SECONDS = 60 * 60
 
-ADDING_LOCK_KEY = "intake:adding:lock"
-# Добавление ограничено 35 минутами; блокировка живёт чуть дольше, чтобы упавший
-# воркер не держал очередь, а живой не потерял её раньше времени.
+# Блокировка коллекции (`apps.core.locks`) живёт дольше этих лимитов.
 ADDING_SOFT_LIMIT = 30 * 60
 ADDING_TIME_LIMIT = 35 * 60
-ADDING_LOCK_SECONDS = 40 * 60
 ADDING_RETRY_SECONDS = 30
-
-
-@contextmanager
-def _lock(key: str, seconds: int) -> Iterator[bool]:
-    acquired = cache.add(key, timezone.now(), timeout=seconds)
-    try:
-        yield acquired
-    finally:
-        if acquired:
-            cache.delete(key)
 
 
 def scan_lock() -> AbstractContextManager[bool]:
     """Блокировка «одно сканирование за раз»; отдаёт True, если удалось её взять."""
-    return _lock(SCAN_LOCK_KEY, SCAN_LOCK_SECONDS)
-
-
-def adding_lock() -> AbstractContextManager[bool]:
-    """Блокировка «одно добавление за раз»; отдаёт True, если удалось её взять."""
-    return _lock(ADDING_LOCK_KEY, ADDING_LOCK_SECONDS)
+    return cache_lock(SCAN_LOCK_KEY, SCAN_LOCK_SECONDS)
 
 
 def is_scan_running() -> bool:
@@ -170,7 +152,7 @@ def add_to_collection(self: Task[[int], None], candidate_id: int) -> None:
     Альбомы добавляются по одному: они делят диск NAS, а два добавления одновременно
     могли бы создать одного нового исполнителя дважды. Занято — задача ждёт и пробует снова.
     """
-    with adding_lock() as acquired:
+    with collection_lock() as acquired:
         if not acquired:
             raise self.retry(countdown=ADDING_RETRY_SECONDS, max_retries=None)
         add_candidate(candidate_id)
