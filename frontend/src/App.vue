@@ -8,6 +8,7 @@ import { useInboxStore } from '@/stores/inbox'
 import AppHeader from '@/components/AppHeader.vue'
 import AppTabBar from '@/components/AppTabBar.vue'
 import ChangePasswordModal from '@/components/ChangePasswordModal.vue'
+import PlayerBar from '@/components/PlayerBar.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import Toasts from '@/components/ui/Toasts.vue'
 
@@ -38,9 +39,11 @@ watch(
         <div :key="current.path" class="pagein"><component :is="Component" /></div>
       </RouterView>
     </main>
-    <!-- Нижняя полоса: панель плеера над вкладками (на телефоне) -->
+    <!-- Нижняя полоса: панель плеера над вкладками (на телефоне); в #bottom-actions экран
+         может поставить свои кнопки, например «Подтвердить» у кандидата -->
     <div class="sticky bottom-0 z-40">
-      <div id="player-slot" />
+      <PlayerBar />
+      <div id="bottom-actions" />
       <AppTabBar @password="passwordOpen = true" />
     </div>
     <ChangePasswordModal v-model="passwordOpen" />
