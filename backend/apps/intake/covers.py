@@ -31,6 +31,8 @@ FRONT_NAMES = ("cover", "folder", "front")
 # Картинка мельче этого по длинной стороне для обложки мала.
 MIN_SIDE = 500
 PREVIEW_SIDE = 500
+# Миниатюра обложки альбома в сетке медиатеки.
+THUMB_SIDE = 300
 # Имя обложки в папке альбома.
 COVER_FILE = "cover.jpg"
 # Обложка в тегах треков не больше этого по длинной стороне: иначе каждый трек
@@ -144,6 +146,11 @@ def replace_archive(candidate: Candidate, found: CoverArt | None) -> None:
     _mark(candidate)
 
 
+def preview_file(cover: CandidateCover) -> Path:
+    """Файл, из которого делается превью: картинка в папке или трек с картинкой в тегах."""
+    return Path(ServiceSettings.load().incoming_path) / cover.path
+
+
 def preview_jpeg(cover: CandidateCover) -> bytes | None:
     """Уменьшенная копия обложки для показа: JPEG не больше 500 px.
 
@@ -153,20 +160,38 @@ def preview_jpeg(cover: CandidateCover) -> bytes | None:
     Returns:
         Байты JPEG или None, если файла нет или картинка не читается.
     """
-    root = Path(ServiceSettings.load().incoming_path)
+    file = preview_file(cover)
     try:
-        source: Path | BinaryIO = root / cover.path
         if cover.source == CoverSource.EMBEDDED:
-            data = read_picture(root / cover.path)
+            data = read_picture(file)
             if data is None:
                 return None
-            source = io.BytesIO(data)
-        with Image.open(source) as image:
-            image.thumbnail((PREVIEW_SIDE, PREVIEW_SIDE))
-            out = io.BytesIO()
-            image.convert("RGB").save(out, "JPEG")
+            return shrink_jpeg(io.BytesIO(data), PREVIEW_SIDE)
+        return shrink_jpeg(file, PREVIEW_SIDE)
     except OSError, AudioReadError:
         return None
+
+
+def shrink_jpeg(source: Path | BinaryIO, side: int) -> bytes:
+    """Копия картинки в JPEG, которая влезает в квадрат `side` px; мелкую не увеличивает.
+
+    JPEG при этом декодируется сразу в уменьшенном виде (`thumbnail()` просит об этом
+    у Pillow сам), поэтому миниатюру из большой обложки можно делать на каждый запрос.
+
+    Args:
+        source: Файл или поток с картинкой.
+        side: Наибольшая сторона, px.
+
+    Returns:
+        Байты JPEG.
+
+    Raises:
+        OSError: Картинка не открывается или обрезана.
+    """
+    with Image.open(source) as image:
+        image.thumbnail((side, side))
+        out = io.BytesIO()
+        image.convert("RGB").save(out, "JPEG")
     return out.getvalue()
 
 

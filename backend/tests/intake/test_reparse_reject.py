@@ -315,6 +315,10 @@ class TestReject:
         assert candidate.finished_by == anna
         assert candidate.finished_at is not None
         assert candidate.trash_path == "rejected/Help!"
+        # Папка уезжает в фоне, поэтому путь виден уже в следующей карточке.
+        assert client_for(anna).get(f"{CANDIDATES}{candidate.pk}/").json()["trash_path"] == (
+            "rejected/Help!"
+        )
         assert not (incoming / "Help!").exists()
         entry = JournalEntry.objects.get(action=JournalAction.CANDIDATE_REJECT)
         assert entry.message == "Отклонён: Не наше"

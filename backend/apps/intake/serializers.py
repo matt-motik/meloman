@@ -3,13 +3,14 @@ from typing import Any
 
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
-from rest_framework.reverse import reverse
 
 from apps.audio.preview import audio_url
 from apps.catalog.models import Album, Artist
+from apps.core.pictures import picture_url
 from apps.intake.artists import find_in_dictionary, find_similar_artists
 from apps.intake.chosen import chosen_album
 from apps.intake.collection import collection_albums
+from apps.intake.covers import preview_file
 from apps.intake.issues import IssueLevel
 from apps.intake.models import (
     TRACK_FIELDS,
@@ -533,8 +534,9 @@ class CandidateCoverSerializer(serializers.ModelSerializer[CandidateCover]):
 
     preview_url = serializers.SerializerMethodField(
         help_text=(
-            "Картинка для показа: у Cover Art Archive — его адрес, у остальных — метод "
-            "просмотра обложки (для него нужен токен, как и для остальных методов)."
+            "Картинка для показа: у Cover Art Archive — его адрес, у остальных — ссылка на "
+            "уменьшенную копию, которая открывается в `<img>` без токена и не меняется, пока "
+            "файл тот же."
         )
     )
 
@@ -567,10 +569,11 @@ class CandidateCoverSerializer(serializers.ModelSerializer[CandidateCover]):
         """Адрес картинки для показа."""
         if cover.source == CoverSource.COVERARTARCHIVE:
             return cover.preview_url
-        return reverse(
+        return picture_url(
+            self.context["request"],
             "candidate-cover",
-            kwargs={"pk": cover.candidate_id, "cover_id": cover.pk},
-            request=self.context["request"],
+            {"pk": cover.candidate_id, "cover_id": cover.pk},
+            preview_file(cover),
         )
 
 
@@ -638,7 +641,18 @@ class CandidateDetailSerializer(CandidateSerializer):
             "duplicate_decision",
             "finished_at",
             "resolution_comment",
+            "trash_path",
         )
+        extra_kwargs = {
+            "trash_path": {
+                "read_only": True,
+                "help_text": (
+                    "Куда перенесена папка отклонённого кандидата, относительно корзины, например "
+                    "`rejected/Artist - Album`. Пусто, пока кандидат не отклонён, и если "
+                    "переносить было нечего."
+                ),
+            }
+        }
 
     @extend_schema_field(ProposalSerializer(many=True))
     def get_proposals(self, candidate: Candidate) -> list[dict[str, Any]]:

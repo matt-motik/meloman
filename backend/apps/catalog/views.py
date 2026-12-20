@@ -6,7 +6,7 @@ from typing import Any, cast, override
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q, QuerySet, Value
 from django.db.models.functions import Coalesce, Lower, NullIf
-from django.http import FileResponse, Http404, HttpResponseBase
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBase
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiExample,
@@ -26,6 +26,7 @@ from apps.audio.preview import audio_response, check_sign
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.catalog.artists import artist_album_ids, merge_artists, rename_artist
+from apps.catalog.covers import cover_file
 from apps.catalog.filters import AlbumFilter, TrackFilter
 from apps.catalog.genres import known_genres
 from apps.catalog.models import Album, Artist, Track
@@ -55,9 +56,18 @@ from apps.catalog.trash import (
     trash_contents,
 )
 from apps.core.models import ServiceSettings
-from apps.core.openapi import BAD_LINK, NOT_PLAYABLE, SIGN, audio_delivery, forbidden
+from apps.core.openapi import (
+    BAD_LINK,
+    BAD_PICTURE_LINK,
+    NOT_PLAYABLE,
+    SIGN,
+    audio_delivery,
+    forbidden,
+    picture_sign,
+)
 from apps.core.permissions import HasPermissions, ModelPermissions
-from apps.intake.covers import COVER_FILE
+from apps.core.pictures import cacheable, check_picture_sign
+from apps.intake.covers import THUMB_SIDE, shrink_jpeg
 from apps.users.models import User
 
 logger = logging.getLogger(__name__)
@@ -254,7 +264,6 @@ class AlbumViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Album]
     permission_classes = (ModelPermissions,)
     http_method_names = ("get", "post", "patch", "options", "head")
     action_permissions = {
-        "cover": ("catalog.view_album",),
         "trash": ("catalog.trash_album",),
         "restore": ("catalog.restore_album",),
     }
@@ -296,29 +305,77 @@ class AlbumViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Album]
     @extend_schema(
         summary="Обложка альбома",
         description=(
-            "Файл `cover.jpg` из папки альбома как есть, без уменьшения. Доступно всем ролям."
+            "Файл `cover.jpg` из папки альбома как есть, без уменьшения. Токен не нужен: "
+            "ссылку берут из `cover_url` альбома. Подпись без срока и не привязана к "
+            "пользователю. Пока обложка та же, ссылка не меняется, поэтому браузер хранит "
+            "картинку у себя (`Cache-Control: private, max-age=31536000`); новая обложка — "
+            "новая ссылка."
         ),
+        parameters=[picture_sign("`cover_url` альбома")],
         responses={
             (200, "image/jpeg"): OpenApiResponse(
                 OpenApiTypes.BINARY, description="Обложка альбома."
             ),
-            401: NO_TOKEN,
-            403: NO_VIEW_RIGHT,
+            403: BAD_PICTURE_LINK,
             404: OpenApiResponse(
                 description="Альбома нет или он в корзине, обложки нет или файл пропал с диска."
             ),
         },
     )
-    @action(detail=True, methods=["get"])
+    @action(
+        detail=True,
+        methods=["get"],
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
     def cover(self, request: Request, pk: str) -> FileResponse:
-        """Отдаёт обложку альбома из его папки."""
-        album = self.get_object()
-        if not album.has_cover:
+        """Отдаёт обложку альбома из его папки, если подпись в ссылке верна."""
+        file = self._signed_cover(request)
+        return cacheable(FileResponse(file.open("rb"), content_type="image/jpeg"))
+
+    @extend_schema(
+        summary="Миниатюра обложки альбома",
+        description=(
+            "Обложка альбома, уменьшенная до 300 px по длинной стороне, JPEG. Делается при "
+            "каждом запросе, нигде не хранится. Токен не нужен: ссылку берут из `thumb_url` "
+            "альбома. Кэш и подпись — как у обложки целиком."
+        ),
+        parameters=[picture_sign("`thumb_url` альбома")],
+        responses={
+            (200, "image/jpeg"): OpenApiResponse(
+                OpenApiTypes.BINARY, description="Миниатюра обложки."
+            ),
+            403: BAD_PICTURE_LINK,
+            404: OpenApiResponse(
+                description=(
+                    "Альбома нет или он в корзине, обложки нет, файл пропал с диска "
+                    "или не читается как картинка."
+                )
+            ),
+        },
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
+    def thumb(self, request: Request, pk: str) -> HttpResponse:
+        """Отдаёт миниатюру обложки альбома, если подпись в ссылке верна."""
+        file = self._signed_cover(request)
+        try:
+            image = shrink_jpeg(file, THUMB_SIDE)
+        except OSError:
+            raise Http404 from None
+        return cacheable(HttpResponse(image, content_type="image/jpeg"))
+
+    def _signed_cover(self, request: Request) -> Path:
+        """Файл обложки, если подпись верна и альбом в коллекции."""
+        check_picture_sign(request)
+        file = cover_file(self.get_object())
+        if file is None:
             raise Http404
-        file = Path(ServiceSettings.load().collection_path) / album.path / COVER_FILE
-        if not file.is_file():
-            raise Http404
-        return FileResponse(file.open("rb"), content_type="image/jpeg")
+        return file
 
     @extend_schema(
         summary="Убрать альбом в корзину",

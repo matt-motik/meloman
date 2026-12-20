@@ -54,6 +54,7 @@ Meloman помогает держать в порядке коллекцию м�
   - [Авторизация](#авторизация)
   - [Путь альбома от Incoming до LMS](#путь-альбома)
   - [Прослушивание](#прослушивание)
+  - [Обложки](#обложки)
   - [Эндпоинты API](#эндпоинты)
   - [Примеры запросов](#примеры)
   - [Фоновые задачи](#фоновые-задачи)
@@ -273,7 +274,7 @@ Meloman работает только в домашней сети, по HTTP, �
 - секреты лежат только в `.env`, а он не попадает ни в git, ни в Docker-образ
 - снаружи доступен только Nginx; база, Redis и сам Django видны лишь внутри Docker
 - сервис работает не от root, а от владельца папки с музыкой; Nginx музыку может только читать
-- без токена API отвечает только на вход и обновление токенов; войти можно не больше 10 раз в минуту с одного адреса, удачные и неудачные попытки пишутся в журнал
+- без токена API отвечает только на вход, обновление токенов и ссылки с подписью на треки и обложки; войти можно не больше 10 раз в минуту с одного адреса, удачные и неудачные попытки пишутся в журнал
 - refresh-токен одноразовый: при обновлении выдаётся новый, а старый перестаёт работать; при выходе токен устройства отзывается
 - адрес клиента для журнала и лимита входа Nginx подставляет сам, подделать его заголовком нельзя
 - зарегистрироваться самому нельзя, пользователей заводит владелец
@@ -319,7 +320,7 @@ Meloman работает только в домашней сети, по HTTP, �
 
 ### 🔐 Авторизация
 
-Все методы, кроме входа, обновления токенов и [прослушивания](#прослушивание), ждут заголовок:
+Все методы, кроме входа, обновления токенов, [прослушивания](#прослушивание) и [обложек](#обложки), ждут заголовок:
 
 ```
 Authorization: Bearer <access>
@@ -377,6 +378,14 @@ ready | error | in_progress → new        разобрать заново
 
 Права проверяет Django, а сам файл в Docker отдаёт Nginx. Так работает перемотка, и Gunicorn не занят, пока трек играет. Без Docker файл отдаёт Django, и трек играет только с начала.
 
+<div id="обложки"></div>
+
+### 🖼️ Обложки
+
+У альбома в списке, в карточке альбома и в карточке исполнителя есть `cover_url` — обложка целиком — и `thumb_url` — уменьшенная копия до 300 px для сеток и списков. Если обложки нет, там `null`. У каждого варианта обложки в карточке кандидата то же делает `preview_url`; только у обложки из Cover Art Archive это её собственный адрес.
+
+Ссылки открываются обычным `<img>` без токена: в них есть подпись. Она не истекает и не привязана к пользователю, зато привязана к файлу: пока обложка та же, ссылка не меняется, и браузер берёт картинку из своего кэша. Сменилась обложка — ссылка другая. Миниатюра делается при каждом запросе и нигде не хранится.
+
 <div id="эндпоинты"></div>
 
 ### 🌐 Эндпоинты API
@@ -399,7 +408,7 @@ ready | error | in_progress → new        разобрать заново
 | GET | `/candidates/` | Очередь: фильтры по статусу, папке и повторам, поиск, сортировка |
 | GET | `/candidates/{id}/` | Карточка: треки, варианты полей, обложки, похожие исполнители и альбомы, ошибки разбора |
 | GET | `/candidates/{id}/history/` | История: кто брал альбом, что менял и чем всё закончилось |
-| GET | `/candidates/{id}/covers/{cover_id}/` | Картинка одной из найденных обложек |
+| GET | `/candidates/{id}/covers/{cover_id}/` | Картинка одной из найденных обложек; ссылку с подписью даёт `preview_url` в карточке, токен не нужен |
 | GET | `/candidates/{id}/tracks/{track_id}/audio/` | Послушать трек; ссылку с подписью даёт `audio_url` в карточке, токен не нужен |
 | POST | `/candidates/{id}/take/` | Взять себе |
 | PUT | `/candidates/{id}/selection/` | Сохранить выбор: поля, исполнитель, обложка, что делать с повтором |
@@ -416,7 +425,8 @@ ready | error | in_progress → new        разобрать заново
 |-------|-----|------------|
 | GET | `/albums/` | Альбомы: поиск, фильтры по исполнителю, жанру, году и формату, сортировка |
 | GET, PATCH | `/albums/{id}/` | Альбом с дисками и треками; изменить |
-| GET | `/albums/{id}/cover/` | Обложка альбома |
+| GET | `/albums/{id}/cover/` | Обложка альбома; ссылку с подписью даёт `cover_url` в списке или карточке, токен не нужен |
+| GET | `/albums/{id}/thumb/` | Миниатюра обложки до 300 px; ссылку с подписью даёт `thumb_url`, токен не нужен |
 | POST | `/albums/{id}/trash/` | Убрать в корзину |
 | POST | `/albums/{id}/restore/` | Вернуть из корзины |
 | GET | `/tracks/` | Треки: поиск и фильтры |
@@ -640,6 +650,7 @@ meloman/
 │   │   │   ├── admin.py
 │   │   │   ├── apps.py
 │   │   │   ├── artists.py
+│   │   │   ├── covers.py
 │   │   │   ├── files.py
 │   │   │   ├── filters.py
 │   │   │   ├── genres.py
@@ -669,6 +680,7 @@ meloman/
 │   │   │   ├── openapi.py
 │   │   │   ├── pagination.py
 │   │   │   ├── permissions.py
+│   │   │   ├── pictures.py
 │   │   │   ├── serializers.py
 │   │   │   ├── urls.py
 │   │   │   └── views.py
@@ -794,6 +806,7 @@ meloman/
 │   │   │   ├── test_files.py
 │   │   │   ├── test_locks.py
 │   │   │   ├── test_permissions.py
+│   │   │   ├── test_pictures.py
 │   │   │   ├── test_service_settings.py
 │   │   │   └── test_settings_api.py
 │   │   ├── fixtures/
@@ -912,7 +925,7 @@ uv run python readme_gen.py   # тесты, отчёт в coverage.txt и обн
 ### 📊 Результаты тестов
 
 ```
-2186 passed
+2228 passed
 ```
 
 ### 📈 Покрытие
@@ -942,6 +955,7 @@ apps/catalog/__init__.py               0      0      0      0   100%
 apps/catalog/admin.py                 48      0      0      0   100%
 apps/catalog/apps.py                   4      0      0      0   100%
 apps/catalog/artists.py               38      0      6      0   100%
+apps/catalog/covers.py                16      0      4      0   100%
 apps/catalog/files.py                 70      0     24      0   100%
 apps/catalog/filters.py               21      0      0      0   100%
 apps/catalog/genres.py                 7      0      2      0   100%
@@ -949,12 +963,12 @@ apps/catalog/keys.py                   9      0      0      0   100%
 apps/catalog/layout.py               126      0     40      0   100%
 apps/catalog/models.py               174      0     18      0   100%
 apps/catalog/quality.py               32      0      2      0   100%
-apps/catalog/serializers.py          194      0     34      0   100%
+apps/catalog/serializers.py          204      0     34      0   100%
 apps/catalog/tagging.py               17      0      2      0   100%
 apps/catalog/tasks.py                 79      0     20      0   100%
 apps/catalog/trash.py                124      0     24      0   100%
 apps/catalog/urls.py                   8      0      0      0   100%
-apps/catalog/views.py                247      0     36      0   100%
+apps/catalog/views.py                259      0     34      0   100%
 apps/core/__init__.py                  0      0      0      0   100%
 apps/core/admin.py                    22      0      0      0   100%
 apps/core/apps.py                      4      0      0      0   100%
@@ -962,9 +976,10 @@ apps/core/files.py                    84      0     22      0   100%
 apps/core/filters.py                   5      0      0      0   100%
 apps/core/locks.py                    15      0      2      0   100%
 apps/core/models.py                   82      0     12      0   100%
-apps/core/openapi.py                  14      0      0      0   100%
+apps/core/openapi.py                  17      0      0      0   100%
 apps/core/pagination.py                6      0      0      0   100%
 apps/core/permissions.py              20      0      2      0   100%
+apps/core/pictures.py                 28      0      2      0   100%
 apps/core/serializers.py              45      0      4      0   100%
 apps/core/urls.py                      3      0      0      0   100%
 apps/core/views.py                    41      0      2      0   100%
@@ -976,7 +991,7 @@ apps/intake/apps.py                    4      0      0      0   100%
 apps/intake/artists.py                73      0     26      0   100%
 apps/intake/chosen.py                 31      0      2      0   100%
 apps/intake/collection.py             35      0      6      0   100%
-apps/intake/covers.py                137      0     42      0   100%
+apps/intake/covers.py                141      0     42      0   100%
 apps/intake/filters.py                14      0      0      0   100%
 apps/intake/images.py                 67      0     22      0   100%
 apps/intake/incoming.py              165      0     42      0   100%
@@ -985,13 +1000,13 @@ apps/intake/models.py                149      0      4      0   100%
 apps/intake/releases.py              134      0     28      0   100%
 apps/intake/scanner.py                97      0     22      0   100%
 apps/intake/selection.py             193      0     80      0   100%
-apps/intake/serializers.py           298      0     74      0   100%
+apps/intake/serializers.py           300      0     74      0   100%
 apps/intake/tagging.py                10      0      0      0   100%
 apps/intake/target.py                 78      0     20      0   100%
 apps/intake/tasks.py                  90      0     14      0   100%
 apps/intake/trash.py                  61      0     14      0   100%
 apps/intake/urls.py                    6      0      0      0   100%
-apps/intake/views.py                 228      0     22      0   100%
+apps/intake/views.py                 228      0     20      0   100%
 apps/intake/workflow.py              203      0     90      0   100%
 apps/integrations/__init__.py          0      0      0      0   100%
 apps/integrations/coverart.py         42      0     10      0   100%
@@ -1022,7 +1037,7 @@ config/celery.py                       6      0      0      0   100%
 config/settings.py                    44      0      0      0   100%
 config/urls.py                         5      0      0      0   100%
 ------------------------------------------------------------------------------
-TOTAL                               6612      0   1498      0   100%
+TOTAL                               6687      0   1500      0   100%
 ```
 
 > 📄 Отчёт покрытия также сохранён в [`coverage.txt`](coverage.txt)
@@ -1132,6 +1147,9 @@ TOTAL                               6612      0   1498      0   100%
 | | [🔧 rename_artist](docs/api/apps/catalog/artists.md#rename_artist) | Подтягивает словарь и треки за новым именем исполнителя. |
 | | [🔧 merge_problems](docs/api/apps/catalog/artists.md#merge_problems) | Что мешает слить исполнителя с эталоном: проверяется до записи в базу. |
 | | [🔧 merge_artists](docs/api/apps/catalog/artists.md#merge_artists) | Переносит всё, что принадлежит исполнителю, на эталон и удаляет исполнителя. |
+| [**`apps/catalog/covers.py`**](docs/api/apps/catalog/covers.md) | | |
+| | [🔧 cover_file](docs/api/apps/catalog/covers.md#cover_file) | `cover.jpg` в папке альбома; пусто, если у альбома нет обложки или файл пропал. |
+| | [🔧 cover_link](docs/api/apps/catalog/covers.md#cover_link) | Ссылка на обложку (`album-cover`) или миниатюру (`album-thumb`); пусто без обложки. |
 | [**`apps/catalog/files.py`**](docs/api/apps/catalog/files.md) | | |
 | | [🔧 album_layout](docs/api/apps/catalog/files.md#album_layout) | Куда по шаблону из настроек ляжет альбом. |
 | | [🔧 layout_problems](docs/api/apps/catalog/files.md#layout_problems) | Что мешает уложить альбом по шаблону: ошибка шаблона или занятая папка. |
@@ -1181,6 +1199,9 @@ TOTAL                               6612      0   1498      0   100%
 | | [📦 AlbumArtistSerializer](docs/api/apps/catalog/serializers.md#albumartistserializer) | Исполнитель альбома: ID, имя и уточнение для одноимённых. |
 | | [📦 AddedBySerializer](docs/api/apps/catalog/serializers.md#addedbyserializer) | Пользователь, который добавил альбом: ID и логин. |
 | | [📦 AlbumRefSerializer](docs/api/apps/catalog/serializers.md#albumrefserializer) | Альбом, к которому относится трек. |
+| | [📦 CoverLinksSerializer](docs/api/apps/catalog/serializers.md#coverlinksserializer) | Ссылки на обложку альбома: общая часть всех его описаний. |
+| | [⚙️ CoverLinksSerializer.get_cover_url](docs/api/apps/catalog/serializers.md#coverlinksserializer-get_cover_url) | Ссылка на обложку целиком. |
+| | [⚙️ CoverLinksSerializer.get_thumb_url](docs/api/apps/catalog/serializers.md#coverlinksserializer-get_thumb_url) | Ссылка на миниатюру обложки. |
 | | [📦 AlbumSerializer](docs/api/apps/catalog/serializers.md#albumserializer) | Альбом в списке медиатеки. |
 | | [📦 DiscTrackSerializer](docs/api/apps/catalog/serializers.md#disctrackserializer) | Трек на диске альбома. |
 | | [⚙️ DiscTrackSerializer.get_audio_url](docs/api/apps/catalog/serializers.md#disctrackserializer-get_audio_url) | Ссылка на прослушивание; без запроса в контексте её не построить. |
@@ -1225,7 +1246,8 @@ TOTAL                               6612      0   1498      0   100%
 | | [🔧 purge](docs/api/apps/catalog/trash.md#purge) | Окончательно удаляет из корзины только то, что человек выбрал в перечне. |
 | [**`apps/catalog/views.py`**](docs/api/apps/catalog/views.md) | | |
 | | [⚙️ GenreListView.get](docs/api/apps/catalog/views.md#genrelistview-get) | Отдаёт жанры коллекции. |
-| | [⚙️ AlbumViewSet.cover](docs/api/apps/catalog/views.md#albumviewset-cover) | Отдаёт обложку альбома из его папки. |
+| | [⚙️ AlbumViewSet.cover](docs/api/apps/catalog/views.md#albumviewset-cover) | Отдаёт обложку альбома из его папки, если подпись в ссылке верна. |
+| | [⚙️ AlbumViewSet.thumb](docs/api/apps/catalog/views.md#albumviewset-thumb) | Отдаёт миниатюру обложки альбома, если подпись в ссылке верна. |
 | | [⚙️ AlbumViewSet.trash](docs/api/apps/catalog/views.md#albumviewset-trash) | Переносит альбом в корзину. |
 | | [⚙️ AlbumViewSet.restore](docs/api/apps/catalog/views.md#albumviewset-restore) | Возвращает альбом из корзины в коллекцию. |
 | | [⚙️ TrackViewSet.audio](docs/api/apps/catalog/views.md#trackviewset-audio) | Отдаёт файл трека, если подпись в ссылке верна. |
@@ -1264,11 +1286,16 @@ TOTAL                               6612      0   1498      0   100%
 | | [🔧 forbidden](docs/api/apps/core/openapi.md#forbidden) | 403 без права: DRF отвечает стандартным текстом, а описание говорит, какого права нет. |
 | | [🔧 field_errors](docs/api/apps/core/openapi.md#field_errors) | Ошибки проверки: ключ — поле, значение — список сообщений. |
 | | [🔧 audio_delivery](docs/api/apps/core/openapi.md#audio_delivery) | Абзац описания прослушивания: кто отдаёт файл, Nginx или Django. |
+| | [🔧 picture_sign](docs/api/apps/core/openapi.md#picture_sign) | Параметр `sign` ссылки на картинку; `source` — где в карточке лежит готовая ссылка. |
 | [**`apps/core/pagination.py`**](docs/api/apps/core/pagination.md) | | |
 | | [📦 PageNumberPagination](docs/api/apps/core/pagination.md#pagenumberpagination) | Постраничный вывод: 50 записей по умолчанию, клиент может попросить до 200. |
 | [**`apps/core/permissions.py`**](docs/api/apps/core/permissions.md) | | |
 | | [📦 ModelPermissions](docs/api/apps/core/permissions.md#modelpermissions) | Права на модель вьюсета, включая чтение. |
 | | [📦 HasPermissions](docs/api/apps/core/permissions.md#haspermissions) | Права для вью без модели: список задаётся атрибутом `required_permissions`. |
+| [**`apps/core/pictures.py`**](docs/api/apps/core/pictures.md) | | |
+| | [🔧 picture_url](docs/api/apps/core/pictures.md#picture_url) | Подписанная ссылка на картинку; меняется, когда меняется файл. |
+| | [🔧 check_picture_sign](docs/api/apps/core/pictures.md#check_picture_sign) | Пускает по подписи из `?sign=`, если она выдана на этот самый адрес. |
+| | [🔧 cacheable](docs/api/apps/core/pictures.md#cacheable) | Разрешает браузеру хранить ответ с картинкой. |
 | [**`apps/core/serializers.py`**](docs/api/apps/core/serializers.md) | | |
 | | [📦 FolderStateSerializer](docs/api/apps/core/serializers.md#folderstateserializer) | Есть ли папка на диске и можно ли в неё писать. |
 | | [📦 FoldersSerializer](docs/api/apps/core/serializers.md#foldersserializer) | Состояние всех четырёх папок. |
@@ -1307,7 +1334,9 @@ TOTAL                               6612      0   1498      0   100%
 | | [🔧 archive_cover](docs/api/apps/intake/covers.md#archive_cover) | Вариант из Cover Art Archive; кандидата и отметку ему ставит тот, кто сохраняет. |
 | | [🔧 save_covers](docs/api/apps/intake/covers.md#save_covers) | Заменяет варианты обложки найденными и отмечает одну из них. |
 | | [🔧 replace_archive](docs/api/apps/intake/covers.md#replace_archive) | Меняет обложку Cover Art Archive на обложку нового издания и отмечает заново. |
+| | [🔧 preview_file](docs/api/apps/intake/covers.md#preview_file) | Файл, из которого делается превью: картинка в папке или трек с картинкой в тегах. |
 | | [🔧 preview_jpeg](docs/api/apps/intake/covers.md#preview_jpeg) | Уменьшенная копия обложки для показа: JPEG не больше 500 px. |
+| | [🔧 shrink_jpeg](docs/api/apps/intake/covers.md#shrink_jpeg) | Копия картинки в JPEG, которая влезает в квадрат `side` px; мелкую не увеличивает. |
 | | [🔧 cover_jpeg](docs/api/apps/intake/covers.md#cover_jpeg) | JPEG выбранной обложки: JPEG остаётся как есть, остальное перекодируется. |
 | | [🔧 embedded_copy](docs/api/apps/intake/covers.md#embedded_copy) | Копия обложки для записи в теги треков: JPEG не больше 1000 px по длинной стороне. |
 | [**`apps/intake/filters.py`**](docs/api/apps/intake/filters.md) | | |
@@ -1450,7 +1479,7 @@ TOTAL                               6612      0   1498      0   100%
 | | [⚙️ CandidateViewSet.reject](docs/api/apps/intake/views.md#candidateviewset-reject) | Отклоняет кандидата. |
 | | [⚙️ CandidateViewSet.accept](docs/api/apps/intake/views.md#candidateviewset-accept) | Сохраняет итоговый набор и подтверждает кандидата. |
 | | [⚙️ CandidateViewSet.history](docs/api/apps/intake/views.md#candidateviewset-history) | Отдаёт записи журнала по кандидату. |
-| | [⚙️ CandidateViewSet.cover](docs/api/apps/intake/views.md#candidateviewset-cover) | Отдаёт картинку варианта обложки. |
+| | [⚙️ CandidateViewSet.cover](docs/api/apps/intake/views.md#candidateviewset-cover) | Отдаёт картинку варианта обложки, если подпись в ссылке верна. |
 | | [⚙️ CandidateViewSet.track_audio](docs/api/apps/intake/views.md#candidateviewset-track_audio) | Отдаёт файл трека кандидата, если подпись в ссылке верна. |
 | [**`apps/intake/workflow.py`**](docs/api/apps/intake/workflow.md) | | |
 | | [📦 TransitionError](docs/api/apps/intake/workflow.md#transitionerror) | Переход невозможен; сообщение — для человека. |

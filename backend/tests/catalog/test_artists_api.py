@@ -230,7 +230,6 @@ class TestCard:
             year=1996,
             edition="1996, DGC, US",
             quality="FLAC 16-44",
-            has_cover=True,
         )
         early = AlbumFactory.create(artist=artist, title="Mellow Gold", year=1994)
         AlbumFactory.create(artist=artist, title="Дубль", year=1994)
@@ -248,7 +247,8 @@ class TestCard:
             "year": 1994,
             "edition": "",
             "quality": "",
-            "has_cover": False,
+            "cover_url": None,
+            "thumb_url": None,
         }
         assert data["albums"][2] == {
             "id": late.pk,
@@ -256,7 +256,8 @@ class TestCard:
             "year": 1996,
             "edition": "1996, DGC, US",
             "quality": "FLAC 16-44",
-            "has_cover": True,
+            "cover_url": None,
+            "thumb_url": None,
         }
         assert [album["title"] for album in data.pop("albums")] == [
             "Mellow Gold",
