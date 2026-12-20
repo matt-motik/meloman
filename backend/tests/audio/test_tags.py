@@ -103,6 +103,8 @@ class TestID3:
                 "TXXX:CATALOGNUMBER": "7243 5 79878 20",
                 "TXXX:MusicBrainz Album Release Country": "XE",
                 "TXXX:MusicBrainz Album Id": "0b1f0c42-5a2a-4c4b-9e3b-1d2f9c0d1e2f",
+                "TXXX:MusicBrainz Release Track Id": "5b2c1a4e-0000-4000-8000-000000000002",
+                "TSO2": "Chemical Brothers, The",
                 "COMM": "Remastered",
                 "TSSE": "LAME",
             },
@@ -117,6 +119,8 @@ class TestID3:
         assert tags["catalognumber"] == ["7243 5 79878 20"]
         assert tags["releasecountry"] == ["XE"]
         assert tags["musicbrainz_albumid"] == ["0b1f0c42-5a2a-4c4b-9e3b-1d2f9c0d1e2f"]
+        assert tags["musicbrainz_releasetrackid"] == ["5b2c1a4e-0000-4000-8000-000000000002"]
+        assert tags["albumartistsort"] == ["Chemical Brothers, The"]
         assert tags["comment"] == ["Remastered"]
         assert "tsse" not in tags
 
@@ -180,10 +184,13 @@ class TestFfmpegFormats:
             {
                 "©ART": ["Kameron Marlowe"],
                 "aART": ["Kameron Marlowe"],
+                "soaa": ["Marlowe, Kameron"],
                 "©day": ["2025"],
                 "trkn": [(3, 10)],
                 "disk": [(1, 0)],
                 "----:com.apple.iTunes:LABEL": [MP4FreeForm(b"Columbia Nashville")],
+                "----:com.apple.iTunes:MusicBrainz Track Id": [MP4FreeForm(b"5b2c1a4e-1")],
+                "----:com.apple.iTunes:MusicBrainz Release Track Id": [MP4FreeForm(b"5b2c1a4e-2")],
                 "covr": [MP4Cover(b"\xff\xd8\xff")],
                 "©too": ["Lavf"],
             },
@@ -193,6 +200,9 @@ class TestFfmpegFormats:
 
         assert audio.tags["artist"] == ["Kameron Marlowe"]
         assert audio.tags["albumartist"] == ["Kameron Marlowe"]
+        assert audio.tags["albumartistsort"] == ["Marlowe, Kameron"]
+        assert audio.tags["musicbrainz_trackid"] == ["5b2c1a4e-1"]
+        assert audio.tags["musicbrainz_releasetrackid"] == ["5b2c1a4e-2"]
         assert audio.tags["tracknumber"] == ["3"]
         assert audio.tags["tracktotal"] == ["10"]
         assert audio.tags["discnumber"] == ["1"]
