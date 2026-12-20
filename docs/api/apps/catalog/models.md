@@ -148,6 +148,22 @@
 
 ---
 
+<div id="audioproperties-playable"></div>
+
+## AudioProperties.playable
+
+**Тип:** method
+
+**Кратко:** Играет ли браузер этот формат.
+
+### Полная документация
+
+```text
+Играет ли браузер этот формат.
+```
+
+---
+
 <div id="artist"></div>
 
 ## Artist
