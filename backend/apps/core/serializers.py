@@ -66,6 +66,7 @@ class ServiceSettingsSerializer(serializers.ModelSerializer[ServiceSettings]):
             "lms_url",
             "scan_interval_minutes",
             "settle_minutes",
+            "embed_cover",
             "folders",
             "updated_by",
             "updated_at",

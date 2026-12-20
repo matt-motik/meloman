@@ -1,10 +1,15 @@
+import importlib
+
 import pytest
+from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
 from apps.core.models import CaseStyle, ServiceSettings, validate_folder_template
 
 pytestmark = pytest.mark.django_db
+
+migration = importlib.import_module("apps.core.migrations.0002_folder_template_quality")
 
 
 def test_load_creates_settings_with_defaults():
@@ -53,6 +58,13 @@ def test_defaults_pass_validation():
     ServiceSettings.load().full_clean()
 
 
+def test_default_template_has_edition_and_quality():
+    template = ServiceSettings.load().folder_template
+
+    assert template == "{artist}/{year} - {album} ({edition}) [{quality}]/{track:02} - {title}"
+    validate_folder_template(template)
+
+
 def test_relative_path_rejected():
     settings = ServiceSettings.load()
     settings.incoming_path = "music/incoming"
@@ -76,6 +88,7 @@ def test_same_folder_twice_rejected():
     [
         "{artist}/{year} - {album}/{track:02} - {title}",
         "{artist}/{album} ({edition})/{disc}-{track:02} {title}",
+        "{artist}/{year} - {album} [{quality}]/{track:02} - {title}",
     ],
 )
 def test_valid_folder_template(template):
@@ -96,6 +109,54 @@ def test_valid_folder_template(template):
 def test_invalid_folder_template(template):
     with pytest.raises(ValidationError):
         validate_folder_template(template)
+
+
+def test_migration_upgrades_old_default_template():
+    ServiceSettings.objects.create(folder_template=migration.OLD_TEMPLATE)
+
+    migration.upgrade_default_template(apps, None)
+
+    assert ServiceSettings.objects.get().folder_template == migration.NEW_TEMPLATE
+
+
+def test_migration_leaves_custom_template():
+    ServiceSettings.objects.create(folder_template="{artist}/{album}/{title}")
+
+    migration.upgrade_default_template(apps, None)
+
+    assert ServiceSettings.objects.get().folder_template == "{artist}/{album}/{title}"
+
+
+def test_migration_without_settings_row():
+    migration.upgrade_default_template(apps, None)
+    migration.restore_default_template(apps, None)
+
+    assert not ServiceSettings.objects.exists()
+
+
+def test_migration_reverse_restores_old_default_template():
+    ServiceSettings.objects.create(folder_template=migration.NEW_TEMPLATE)
+
+    migration.restore_default_template(apps, None)
+
+    assert ServiceSettings.objects.get().folder_template == migration.OLD_TEMPLATE
+
+
+def test_migration_reverse_leaves_custom_template():
+    ServiceSettings.objects.create(folder_template="{artist}/{album}/{title}")
+
+    migration.restore_default_template(apps, None)
+
+    assert ServiceSettings.objects.get().folder_template == "{artist}/{album}/{title}"
+
+
+def test_migration_resets_cached_settings():
+    ServiceSettings.objects.create(folder_template=migration.OLD_TEMPLATE)
+    assert ServiceSettings.load().folder_template == migration.OLD_TEMPLATE
+
+    migration.upgrade_default_template(apps, None)
+
+    assert ServiceSettings.load().folder_template == migration.NEW_TEMPLATE
 
 
 def test_str():

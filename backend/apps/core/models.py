@@ -27,7 +27,7 @@ class CaseStyle(models.TextChoices):
 
 
 FOLDER_TEMPLATE_FIELDS = frozenset(
-    {"artist", "album", "year", "edition", "genre", "disc", "track", "title"}
+    {"artist", "album", "year", "edition", "quality", "genre", "disc", "track", "title"}
 )
 
 # Значения для пробной подстановки: так заодно проверяются форматы вроде {track:02}.
@@ -36,6 +36,7 @@ _TEMPLATE_SAMPLE = {
     "album": "Help!",
     "year": 1965,
     "edition": "Remaster 2009",
+    "quality": "FLAC 24-96",
     "genre": "Rock",
     "disc": 1,
     "track": 7,
@@ -95,10 +96,11 @@ class ServiceSettings(models.Model):
     folder_template = models.CharField(
         "шаблон папок",
         max_length=255,
-        default="{artist}/{year} - {album}/{track:02} - {title}",
+        default="{artist}/{year} - {album} ({edition}) [{quality}]/{track:02} - {title}",
         validators=[validate_folder_template],
-        help_text="Подстановки: {artist}, {album}, {year}, {edition}, {genre}, {disc}, "
-        "{track}, {title}. Номер с нулём впереди — {track:02}.",
+        help_text="Подстановки: {artist}, {album}, {year}, {edition}, {quality}, {genre}, "
+        "{disc}, {track}, {title}. Номер с нулём впереди — {track:02}. "
+        "{quality} — качество по файлам, например FLAC 24-96.",
     )
     case_style = models.CharField(
         "стиль регистра", max_length=20, choices=CaseStyle, default=CaseStyle.TITLE
@@ -113,6 +115,12 @@ class ServiceSettings(models.Model):
         "пауза перед разбором, мин",
         default=5,
         help_text="Папка разбирается, только если её файлы не менялись это время.",
+    )
+    embed_cover = models.BooleanField(
+        "прописывать обложку в файлы",
+        default=False,
+        help_text="Включено — в каждый трек записывается обложка, JPEG не больше 1000 px. "
+        "Выключено — картинки из треков удаляются, обложка остаётся только в cover.jpg.",
     )
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

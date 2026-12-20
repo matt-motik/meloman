@@ -1,6 +1,6 @@
 [project]
 name = "meloman"
-version = "0.3.0"
+version = "0.4.0"
 description = "Каталогизатор lossless-коллекции для домашнего NAS с интеграцией в Lyrion Music Server"
 requires-python = ">=3.14"
 dependencies = [
@@ -15,6 +15,7 @@ dependencies = [
     "drf-spectacular>=0.30.0",
     "httpx>=0.29.0",
     "mutagen>=1.48.1",
+    "pillow>=13.0.0",
     "psycopg[binary]>=3.3.10",
 ]
 

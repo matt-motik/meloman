@@ -10,10 +10,11 @@
 2. Определить кодировку тегов по всему альбому и исправить «кракозябры».
 3. Собрать треки: по одному на файл или на трек CUE.
 4. Собрать варианты полей альбома и треков, в том числе из MusicBrainz.
-5. Сохранить треки, предложения и итог — одной транзакцией.
+5. Собрать варианты обложки: картинки папки и тегов, обложка издания из Cover Art Archive.
+6. Сохранить треки, предложения, обложки и итог — одной транзакцией.
 
-Шаги 1–4 только читают: файлы, сеть и немного базы. Транзакция открывается
-лишь на запись, чтобы не держать её, пока идёт чтение диска и ответ MusicBrainz.
+Шаги 1–5 только читают: файлы, сеть и немного базы. Транзакция открывается
+лишь на запись, чтобы не держать её, пока идёт чтение диска и ответы MusicBrainz.
 """
 
 import logging
@@ -46,14 +47,22 @@ from apps.audio.tags import AudioFile, AudioReadError, read_audio, split_number
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.catalog.genres import known_genres
-from apps.catalog.models import DSD_FORMATS, AudioFormat, quality_label
+from apps.catalog.models import DSD_FORMATS, AudioFormat
+from apps.catalog.quality import QualityItem, album_quality
 from apps.core.models import ServiceSettings
 from apps.intake.artists import artist_key, find_in_dictionary, style_artist, style_title
 from apps.intake.collection import albums_like
+from apps.intake.covers import (
+    archive_cover,
+    find_embedded_covers,
+    find_folder_covers,
+    save_covers,
+)
 from apps.intake.incoming import DISC_SIBLING_RE, AlbumFolder, find_album
 from apps.intake.issues import Issue, IssueCode, IssueLevel, error, has_errors, warning
 from apps.intake.models import (
     Candidate,
+    CandidateCover,
     CandidateStatus,
     CandidateTrack,
     Proposal,
@@ -62,6 +71,7 @@ from apps.intake.models import (
     parse_as_is_key,
 )
 from apps.intake.releases import EDITION_FIELDS, look_up, look_up_chosen, release_values
+from apps.integrations.coverart import CoverArtError, front_cover
 from apps.integrations.musicbrainz import MusicBrainzError
 
 logger = logging.getLogger(__name__)
@@ -178,6 +188,7 @@ class _Analysis:
     releases: list[dict[str, Any]] = field(default_factory=list)
     release_id: str | None = None
     release_chosen: bool = False
+    covers: list[CandidateCover] = field(default_factory=list)
     genres: dict[str, str] = field(default_factory=dict)
     similar_album_id: int | None = None
 
@@ -309,6 +320,7 @@ def _collect(path: str, kept_release: _KeptRelease | None = None) -> _Analysis |
     _album_variants(analysis)
     _track_variants(analysis)
     _musicbrainz_variants(analysis)
+    _cover_variants(root, analysis)
     analysis.similar_album_id = _similar_album(analysis)
     return analysis
 
@@ -401,6 +413,7 @@ def _build_tracks(root: Path, analysis: _Analysis) -> None:
         covered: set[str] = set()
         if cue_paths:
             covered = _cue_tracks(analysis, folder, names, cue_paths, by_path)
+        vinyl: list[tuple[str, _Track]] = []
         for path in folder_audio:
             f = by_path.get(path)
             if f is None or PurePosixPath(path).name in covered:
@@ -408,8 +421,19 @@ def _build_tracks(root: Path, analysis: _Analysis) -> None:
             name = parse_file_name(PurePosixPath(path).stem)
             number = split_number(f.tag("tracknumber"))[0] or name.track
             disc = album.discs.get(folder) or split_number(f.tag("discnumber"))[0] or name.disc
-            analysis.tracks.append(_Track(f, disc or 1, number))
+            track = _Track(f, disc or 1, number)
+            analysis.tracks.append(track)
+            if number is None and name.position:
+                vinyl.append((name.position, track))
+        _number_vinyl(vinyl)
     analysis.tracks.sort(key=lambda t: (t.disc, t.number or 999, t.file.path))
+
+
+def _number_vinyl(tracks: list[tuple[str, _Track]]) -> None:
+    """Треки без номера, но с позицией винила в имени (A1, A2, B1…), нумерует по порядку."""
+    ordered = sorted(tracks, key=lambda item: (item[0][0], int(item[0][1:])))
+    for number, (_, track) in enumerate(ordered, start=1):
+        track.number = number
 
 
 def _cue_tracks(
@@ -460,34 +484,27 @@ def _check_mixed_albums(analysis: _Analysis) -> None:
 
 def _quality(analysis: _Analysis) -> str:
     """Качество по файлам; разное качество и неверная пометка в имени — предупреждения."""
-    if not analysis.tracks:
+    result = album_quality([t.file.audio for t in analysis.tracks])
+    if result is None:
         return ""
-    # Битрейт у AAC и Opus плавает от трека к треку — сравниваем без него.
-    kinds = Counter(_kind(t.file.audio) for t in analysis.tracks)
-    kind = kinds.most_common(1)[0][0]
-    if len(kinds) > 1:
+    if len(result.kinds) > 1:
         analysis.issues.append(
             warning(
                 IssueCode.MIXED_QUALITY,
-                f"Треки разного качества: {', '.join(sorted(kinds))}.",
+                f"Треки разного качества: {', '.join(result.kinds)}.",
                 analysis.album.path,
             )
         )
-    same = [t.file.audio for t in analysis.tracks if _kind(t.file.audio) == kind]
-    sample = same[0]
-    bitrates = [audio.bitrate for audio in same if audio.bitrate]
-    average = round(sum(bitrates) / len(bitrates)) if bitrates else None
-    quality = quality_label(sample.format, sample.sample_rate, sample.bit_depth, average)
     for marker in _folder_markers(analysis.album):
-        if not _marker_matches(marker, sample):
+        if not _marker_matches(marker, result.sample):
             analysis.issues.append(
                 warning(
                     IssueCode.QUALITY_MISMATCH,
-                    f"В имени папки «{marker.text}», а файлы — {quality}.",
+                    f"В имени папки «{marker.text}», а файлы — {result.label}.",
                     analysis.album.path,
                 )
             )
-    return quality
+    return result.label
 
 
 # --- варианты полей ------------------------------------------------------------
@@ -696,6 +713,33 @@ def _musicbrainz_variants(analysis: _Analysis) -> None:
         analysis.add(ProposalField.TRACK_TITLE, source, title, confidence, track=index)
 
 
+def _cover_variants(root: Path, analysis: _Analysis) -> None:
+    """Варианты обложки: картинки папки и тегов и обложка отмеченного издания.
+
+    Недоступность Cover Art Archive разбор не останавливает: остальные варианты остаются.
+    """
+    with_picture = [t.file.path for t in analysis.tracks if t.file.audio.has_picture]
+    analysis.covers = [
+        *find_folder_covers(root, analysis.album),
+        *find_embedded_covers(root, list(dict.fromkeys(with_picture))),
+    ]
+    if analysis.release_id is None:
+        return
+    try:
+        found = front_cover(analysis.release_id)
+    except CoverArtError as e:
+        analysis.issues.append(
+            warning(
+                IssueCode.COVERART_UNAVAILABLE,
+                f"{e} Обложка издания не добавлена — разберите заново позже.",
+                analysis.album.path,
+            )
+        )
+        return
+    if found is not None:
+        analysis.covers.append(archive_cover(found))
+
+
 def _similar_album(analysis: _Analysis) -> int | None:
     """Самый похожий альбом коллекции — для фильтра очереди «уже есть в коллекции».
 
@@ -811,6 +855,8 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
         for v in analysis.variants
     ]
     Proposal.objects.bulk_create(proposals)
+    if lost_cover := save_covers(candidate, analysis.covers):
+        analysis.issues.append(lost_cover)
 
     # Достоверность и «обнаружено» — по тому, что нашёл разбор, а не по выбору человека.
     best = {(v.field, v.track): v for v in best_variants}
@@ -1032,12 +1078,7 @@ def _country_code(text: str) -> str:
     return COUNTRIES.get(value.casefold(), "")
 
 
-def _kind(audio: AudioFile) -> str:
-    """Качество файла без битрейта: «FLAC 16-44», «AAC»."""
-    return quality_label(audio.format, audio.sample_rate, audio.bit_depth, None)
-
-
-def _marker_matches(marker: QualityMarker, audio: AudioFile) -> bool:
+def _marker_matches(marker: QualityMarker, audio: QualityItem) -> bool:
     """Сходится ли пометка из имени папки с тем, что на самом деле в файлах."""
     formats = _FORMAT_WORDS.get(marker.format)
     if formats is not None and audio.format not in formats:

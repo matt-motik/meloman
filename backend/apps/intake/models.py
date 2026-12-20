@@ -53,6 +53,10 @@ class DuplicateDecision(models.TextChoices):
     REJECT = "reject", "Отклонить"
 
 
+# Выбор «без обложки» в `Candidate.cover_choice`.
+NO_COVER = "none"
+
+
 class Candidate(TimeStampedModel):
     """Папка в Incoming, которая ждёт решения: принять в коллекцию или отклонить."""
 
@@ -112,6 +116,15 @@ class Candidate(TimeStampedModel):
         help_text=(
             "Поля, которые человек оставил как в файле: «album», а у трека — "
             "«track_title@1-03» (диск и номер). Повторный разбор их не отмечает."
+        ),
+    )
+    cover_choice = models.CharField(
+        "выбор обложки",
+        max_length=1010,
+        blank=True,
+        help_text=(
+            "Что выбрал человек: «folder:путь», «embedded:файл», «coverartarchive» "
+            "или «none» (без обложки). Пусто — обложку отмечает сам разбор."
         ),
     )
     analysis_attempts = models.PositiveSmallIntegerField(
@@ -186,6 +199,12 @@ class Candidate(TimeStampedModel):
     trash_path = models.CharField(
         "папка в корзине", max_length=1000, blank=True, help_text="Для отклонённого кандидата."
     )
+    backup_path = models.CharField(
+        "бэкап на время добавления",
+        max_length=1000,
+        blank=True,
+        help_text="Относительно папки бэкапов; пусто, когда бэкапа нет.",
+    )
 
     class Meta:
         verbose_name = "кандидат"
@@ -253,6 +272,61 @@ class CandidateTrack(AudioProperties):
     def __str__(self) -> str:
         number = f"{self.track_number:02}" if self.track_number else "??"
         return f"{self.disc_number}-{number}. {self.path}"
+
+
+class CoverSource(models.TextChoices):
+    """Откуда взят вариант обложки."""
+
+    FOLDER = "folder", "Папка альбома"
+    EMBEDDED = "embedded", "В тегах трека"
+    COVERARTARCHIVE = "coverartarchive", "Cover Art Archive"
+
+
+class CandidateCover(models.Model):
+    """Вариант обложки альбома, который нашёл разбор. Отмечен из них не больше одного."""
+
+    candidate = models.ForeignKey(
+        Candidate, verbose_name="кандидат", on_delete=models.CASCADE, related_name="covers"
+    )
+    source = models.CharField("источник", max_length=20, choices=CoverSource)
+    path = models.CharField(
+        "файл",
+        max_length=1000,
+        blank=True,
+        help_text="Относительно Incoming: картинка из папки или трек, в тегах которого она лежит.",
+    )
+    url = models.URLField("адрес", max_length=1000, blank=True, help_text="Для Cover Art Archive.")
+    preview_url = models.URLField(
+        "адрес для просмотра", max_length=1000, blank=True, help_text="Для Cover Art Archive."
+    )
+    width = models.PositiveIntegerField("ширина, px", null=True, blank=True)
+    height = models.PositiveIntegerField("высота, px", null=True, blank=True)
+    file_size = models.PositiveIntegerField(
+        "размер, байт", null=True, blank=True, help_text="У Cover Art Archive неизвестен."
+    )
+    is_selected = models.BooleanField("выбрана", default=False)
+
+    class Meta:
+        verbose_name = "вариант обложки"
+        verbose_name_plural = "варианты обложки"
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                "candidate",
+                condition=models.Q(is_selected=True),
+                name="intake_cover_one_selected",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"{self.get_source_display()}: {self.path}" if self.path else self.get_source_display()
+        )
+
+    @property
+    def key(self) -> str:
+        """Как вариант записывается в `Candidate.cover_choice`: «folder:cover.jpg»."""
+        return f"{self.source}:{self.path}" if self.path else self.source
 
 
 class ProposalField(models.TextChoices):

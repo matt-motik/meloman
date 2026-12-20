@@ -20,7 +20,9 @@ from django.db import transaction
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.intake import workflow
+from apps.intake.covers import replace_archive
 from apps.intake.models import Candidate, Proposal, ProposalField, ProposalSource
+from apps.integrations.coverart import CoverArt, CoverArtError, front_cover
 from apps.integrations.musicbrainz import (
     Release,
     ReleaseDetails,
@@ -187,7 +189,8 @@ def reselect_release(candidate: Candidate, release_id: str) -> None:
     """Пересобирает предложения MusicBrainz по изданию, которое выбрал человек.
 
     Старые предложения из MusicBrainz заменяются, новые не отмечаются: какое
-    значение поля взять, по-прежнему решает принимающий.
+    значение поля взять, по-прежнему решает принимающий. Обложка из Cover Art
+    Archive берётся у нового издания.
 
     Args:
         candidate: Кандидат.
@@ -197,8 +200,9 @@ def reselect_release(candidate: Candidate, release_id: str) -> None:
         MusicBrainzError: MusicBrainz выключен или недоступен.
     """
     details = get_release(release_id)
+    archive = _archive_cover(details.id)
     with transaction.atomic():
-        _apply_release(candidate, details)
+        _apply_release(candidate, details, archive)
 
 
 def choose_release(candidate: Candidate, user: User, release_id: str) -> None:
@@ -224,6 +228,7 @@ def choose_release(candidate: Candidate, user: User, release_id: str) -> None:
     workflow.ensure_editable(candidate, user)
     # Сеть — до транзакции: очередь запросов к MusicBrainz может ждать секунды.
     details = get_release(release_id)
+    archive = _archive_cover(details.id)
     with transaction.atomic():
         locked = (
             Candidate.objects.select_for_update(of=("self",))
@@ -244,7 +249,7 @@ def choose_release(candidate: Candidate, user: User, release_id: str) -> None:
                 source=ProposalSource.MUSICBRAINZ, is_selected=True
             ).values_list("field", "track_id")
         )
-        _apply_release(locked, details)
+        _apply_release(locked, details, archive)
         for field_name, track_id in taken:
             locked.proposals.filter(
                 source=ProposalSource.MUSICBRAINZ, field=field_name, track_id=track_id
@@ -287,8 +292,19 @@ def release_of(details: ReleaseDetails) -> Release:
     )
 
 
-def _apply_release(candidate: Candidate, details: ReleaseDetails) -> None:
-    """Заменяет варианты MusicBrainz вариантами выбранного издания, без отметок."""
+def _archive_cover(release_id: str) -> CoverArt | None:
+    """Обложка нового издания. Архив не ответил — считаем, что обложки нет: выбору это не помеха."""
+    try:
+        return front_cover(release_id)
+    except CoverArtError:
+        return None
+
+
+def _apply_release(candidate: Candidate, details: ReleaseDetails, archive: CoverArt | None) -> None:
+    """Заменяет варианты MusicBrainz вариантами выбранного издания, без отметок.
+
+    Обложка Cover Art Archive тоже берётся у нового издания.
+    """
     tracks = list(candidate.tracks.all())
     album, titles = release_values(details, len(tracks))
     proposals = [
@@ -315,10 +331,16 @@ def _apply_release(candidate: Candidate, details: ReleaseDetails) -> None:
     ]
     candidate.proposals.filter(source=ProposalSource.MUSICBRAINZ).delete()
     Proposal.objects.bulk_create(proposals)
+    replace_archive(candidate, archive)
     candidate.musicbrainz_release_id = details.id
     candidate.musicbrainz_release_chosen = True
     candidate.save(
-        update_fields=["musicbrainz_release_id", "musicbrainz_release_chosen", "updated_at"]
+        update_fields=[
+            "musicbrainz_release_id",
+            "musicbrainz_release_chosen",
+            "cover_choice",
+            "updated_at",
+        ]
     )
 
 

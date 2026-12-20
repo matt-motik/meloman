@@ -20,6 +20,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from apps.core.files import is_service_name
 from apps.intake.issues import Issue, IssueCode, error, warning
 
 logger = logging.getLogger(__name__)
@@ -34,8 +35,6 @@ UNSUPPORTED_AUDIO_EXTENSIONS = frozenset(
 ARCHIVE_EXTENSIONS = frozenset({".zip", ".rar", ".7z"})
 # Недокачанные файлы торрент-клиентов и браузеров: папка ещё пишется.
 PARTIAL_EXTENSIONS = frozenset({".part", ".!qb", ".!ut", ".crdownload"})
-SKIPPED_DIRS = frozenset({"@eadir", "#recycle", "#snapshot"})
-SKIPPED_FILES = frozenset({"thumbs.db", "desktop.ini"})
 
 _DISC = r"[(\[]?(?:cd|disc|disk|диск)[\s._-]*(?P<number>\d{1,2})[)\]]?"
 DISC_FOLDER_RE = re.compile(rf"^{_DISC}$", re.IGNORECASE)
@@ -300,12 +299,6 @@ def _merge(parts: list[tuple[int, AlbumFolder]]) -> AlbumFolder:
 def _disc_number(pattern: re.Pattern[str], name: str) -> int:
     match = pattern.match(name)
     return int(match["number"]) if match else 1
-
-
-def is_service_name(name: str) -> bool:
-    """Служебный файл или папка — DSM, скрытое, Thumbs.db: такое не читается."""
-    lowered = name.lower()
-    return name.startswith(".") or lowered in SKIPPED_DIRS or lowered in SKIPPED_FILES
 
 
 def _suffix(path: str) -> str:

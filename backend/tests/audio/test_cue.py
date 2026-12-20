@@ -4,9 +4,12 @@ from apps.audio.cue import (
     CueError,
     CueMatch,
     choose_cue,
+    frames_to_ms,
+    frames_to_samples,
     match_files,
     parse_cue,
     read_cue,
+    to_frames,
     to_ms,
     track_spans,
 )
@@ -74,6 +77,52 @@ class TestParse:
 
         assert track.pregap_ms == 405_000
         assert track.start_ms == 409_720
+
+    def test_frames(self):
+        sheet = parse_cue(
+            cue_with(
+                "TRACK 01 AUDIO",
+                "INDEX 01 00:00:01",
+                "TRACK 02 AUDIO",
+                "INDEX 00 01:00:00",
+                "INDEX 01 01:02:03",
+            )
+        )
+
+        assert [t.start_frame for t in sheet.tracks] == [1, 4653]
+        assert [t.pregap_frame for t in sheet.tracks] == [None, 4500]
+
+    def test_frames_are_the_only_source_of_milliseconds(self):
+        sheet = parse_cue(EAC)
+
+        assert [t.start_frame for t in sheet.tracks] == [0, 17_076, 30_729]
+        assert [t.start_ms for t in sheet.tracks] == [frames_to_ms(f) for f in (0, 17_076, 30_729)]
+
+    def test_no_index_no_position(self):
+        track = parse_cue(cue_with("TRACK 01 AUDIO", 'TITLE "x"')).tracks[0]
+
+        assert (track.start_frame, track.start_ms) == (None, None)
+        assert (track.pregap_frame, track.pregap_ms) == (None, None)
+
+    def test_time_in_frames(self):
+        assert to_frames(0, 0, 1) == 1
+        assert to_frames(1, 2, 3) == 4653
+        assert to_frames(3, 47, 51) == 17_076
+
+    def test_ms_of_a_frame(self):
+        assert [frames_to_ms(f) for f in (0, 1, 2, 3, 75)] == [0, 13, 27, 40, 1000]
+
+    def test_samples_of_a_frame(self):
+        assert frames_to_samples(1, 44_100) == 588
+        assert frames_to_samples(75, 44_100) == 44_100
+        assert frames_to_samples(1, 96_000) == 1280
+        # 1 кадр — не 13 мс = 573 сэмпла: так границу сдвинуло бы округление.
+        assert round(13 * 44_100 / 1000) == 573
+
+    def test_samples_of_a_frame_at_odd_rate(self):
+        # 32 кГц на 75 нацело не делится: целая часть, и границы соседних треков совпадают.
+        assert frames_to_samples(1, 32_000) == 426
+        assert frames_to_samples(1001, 32_000) == 427_093
 
     def test_bom_and_album_fields(self):
         text = "﻿" + cue_with(
@@ -322,6 +371,35 @@ class TestSpans:
         ]
         assert spans[1].performer == "Giuliano Carmignola"
         assert spans[0].audio == "image.flac"
+
+    def test_image_in_frames(self):
+        sheet = parse_cue(EAC)
+        match = CueMatch({"Brandenburg Concertos CD1.wav": "image.flac"})
+
+        spans = track_spans(sheet, match, {"image.flac": 600_000})
+
+        assert [(s.start_frame, s.end_frame) for s in spans] == [
+            (0, 17_076),
+            (17_076, 30_729),
+            (30_729, None),
+        ]
+
+    def test_pregap_stays_at_the_end_of_previous_track(self):
+        sheet = parse_cue(EAC)
+        match = CueMatch({"Brandenburg Concertos CD1.wav": "image.flac"})
+
+        spans = track_spans(sheet, match, {"image.flac": 600_000})
+
+        # INDEX 00 третьего трека — кадр 30 375, но второй трек кончается на INDEX 01.
+        assert spans[1].end_frame == spans[2].start_frame == 30_729
+
+    def test_end_of_last_track_is_the_file_length(self):
+        sheet = parse_cue(cue_with("TRACK 01 AUDIO", "INDEX 01 00:00:01"))
+
+        span = track_spans(sheet, CueMatch({"a.flac": "a.flac"}), {"a.flac": 60_000})[0]
+
+        assert (span.start_frame, span.end_frame) == (1, None)
+        assert (span.start_ms, span.end_ms) == (13, 60_000)
 
     def test_file_per_track(self):
         sheet = parse_cue(MULTI_FILE)

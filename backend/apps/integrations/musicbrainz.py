@@ -201,6 +201,11 @@ def get_release(release_id: str) -> ReleaseDetails:
     )
 
 
+def user_agent() -> str:
+    """Как мы представляемся внешним сервисам: программа, версия и контакт."""
+    return f"Meloman/{settings.VERSION} ( {settings.MUSICBRAINZ_CONTACT} )"
+
+
 def _get(path: str, params: dict[str, Any]) -> dict[str, Any]:
     """GET к API с кэшем, общей очередью и повторами при перегрузке."""
     if not settings.MUSICBRAINZ_ENABLED:
@@ -212,10 +217,7 @@ def _get(path: str, params: dict[str, Any]) -> dict[str, Any]:
     if cached is not None:
         return cached
 
-    headers = {
-        "User-Agent": f"Meloman/{settings.VERSION} ( {settings.MUSICBRAINZ_CONTACT} )",
-        "Accept": "application/json",
-    }
+    headers = {"User-Agent": user_agent(), "Accept": "application/json"}
     problem = ""
     for attempt in range(1, RETRIES + 2):
         _wait_turn()

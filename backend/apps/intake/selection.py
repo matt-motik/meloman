@@ -1,15 +1,16 @@
-"""Выбор принимающего: значения полей, исполнитель и решение по похожему альбому.
+"""Выбор принимающего: значения полей, исполнитель, обложка и решение по похожему альбому.
 
 Выбор держит фронтенд и присылает набором. Сохранение идемпотентно: тот же
 набор ничего не меняет и не пишет в журнал, поэтому фронтенд может отправлять
 его после каждой правки и не терять работу. Чего в наборе нет, то остаётся
-как было: поле без элемента, отсутствующий исполнитель или решение.
+как было: поле без элемента, отсутствующие исполнитель, обложка или решение.
 
 Проверки значений — в сериализаторе набора, здесь только запись: она же
 нужна подтверждению, которое сохраняет итоговый набор в той же транзакции.
 """
 
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from typing import Any
 
 from django.db import transaction
@@ -18,15 +19,20 @@ from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.catalog.models import Album, Artist
 from apps.intake import workflow
+from apps.intake.chosen import chosen_album, file_value
 from apps.intake.models import (
+    NO_COVER,
     Candidate,
+    CandidateCover,
     CandidateTrack,
+    CoverSource,
     DuplicateDecision,
     Proposal,
     ProposalField,
     ProposalSource,
     as_is_key,
 )
+from apps.intake.target import expected_quality
 from apps.users.models import User
 
 # Своё значение человека надёжнее любого источника.
@@ -58,6 +64,13 @@ class ArtistChoice:
 
 
 @dataclass
+class CoverChoice:
+    """Обложка: один из вариантов кандидата; пусто — без обложки."""
+
+    cover: CandidateCover | None = None
+
+
+@dataclass
 class DuplicateChoice:
     """Решение по похожему альбому коллекции; пустое решение — не выбрано."""
 
@@ -67,10 +80,11 @@ class DuplicateChoice:
 
 @dataclass
 class Selection:
-    """Набор выбора. None у исполнителя и решения — «не менять»."""
+    """Набор выбора. None у исполнителя, обложки и решения — «не менять»."""
 
     fields: list[FieldChoice] = field(default_factory=list)
     artist: ArtistChoice | None = None
+    cover: CoverChoice | None = None
     duplicate: DuplicateChoice | None = None
 
 
@@ -121,6 +135,8 @@ def save_selection(candidate: Candidate, user: User, selection: Selection) -> li
         _remember_as_is(locked, selection.fields)
         if selection.artist is not None and (change := _apply_artist(locked, selection.artist)):
             changes.append(change)
+        if selection.cover is not None and (change := _apply_cover(locked, selection.cover)):
+            changes.append(change)
         if selection.duplicate is not None and (
             change := _apply_duplicate(locked, selection.duplicate)
         ):
@@ -142,7 +158,8 @@ def duplicate_problem(candidate: Candidate, choice: DuplicateChoice, edition: st
     """Почему решение по похожему альбому нельзя выполнить; None — можно.
 
     «Рядом» не должно повторить альбом коллекции в том же издании и качестве,
-    «Дополнить» — добавить диски, которые в альбоме уже есть.
+    «Дополнить» — добавить диски, которые в альбоме уже есть. Качество берётся
+    будущее, как у файлов в коллекции: образ с CUE после нарезки станет FLAC.
 
     Args:
         candidate: Кандидат.
@@ -157,7 +174,8 @@ def duplicate_problem(candidate: Candidate, choice: DuplicateChoice, edition: st
         return None
     if choice.decision == DuplicateDecision.NEW_EDITION:
         same_edition = edition.strip().casefold() == album.edition.strip().casefold()
-        if same_edition and candidate.quality == album.quality:
+        quality = expected_quality(chosen_album(candidate))
+        if same_edition and quality == album.quality:
             return (
                 f"В коллекции уже есть «{album}» в том же издании и качестве "
                 f"({album.quality or 'качество не указано'}) — задайте другое издание "
@@ -176,16 +194,21 @@ def duplicate_problem(candidate: Candidate, choice: DuplicateChoice, edition: st
 
 
 def edition_after(candidate: Candidate, fields: list[FieldChoice]) -> str:
-    """Каким будет издание кандидата после сохранения набора."""
+    """Каким будет издание кандидата после сохранения набора.
+
+    Без выбора в наборе издание остаётся таким, как сейчас: отмеченный вариант или,
+    если ничего не отмечено, «как в файле» — то же, что в `chosen_album`.
+    """
     for choice in fields:
         if choice.field == ProposalField.EDITION and choice.track is None:
             if choice.proposal is not None:
                 return choice.proposal.proposed_value
-            return choice.value or ""
-    selected = candidate.proposals.filter(
-        field=ProposalField.EDITION, track__isnull=True, is_selected=True
-    ).first()
-    return selected.proposed_value if selected else ""
+            if choice.value is not None:
+                return choice.value
+            # «Как в файле»: вариант не отмечается, остаётся то, что в файле.
+            variants = candidate.proposals.filter(field=ProposalField.EDITION, track__isnull=True)
+            return file_value(variants)
+    return chosen_album(candidate).edition
 
 
 def _apply_field(candidate: Candidate, user: User, choice: FieldChoice) -> Change | None:
@@ -291,6 +314,27 @@ def _apply_artist(candidate: Candidate, choice: ArtistChoice) -> Change | None:
     )
 
 
+def _apply_cover(candidate: Candidate, choice: CoverChoice) -> Change | None:
+    before = candidate.covers.filter(is_selected=True).first()
+    after = choice.cover
+    # Выбор запоминается и тогда, когда человек подтвердил ту обложку, что отметил разбор:
+    # повторный разбор не должен её поменять.
+    key = after.key if after else NO_COVER
+    if candidate.cover_choice != key:
+        candidate.cover_choice = key
+        candidate.save(update_fields=["cover_choice", "updated_at"])
+    if before == after:
+        return None
+    candidate.covers.update(is_selected=False)
+    if after is not None:
+        CandidateCover.objects.filter(pk=after.pk).update(is_selected=True)
+    before_text, after_text = _describe_cover(before), _describe_cover(after)
+    return Change(
+        f"Обложка: {before_text} → {after_text}.",
+        {"field": "cover", "before": before_text, "after": after_text},
+    )
+
+
 def _apply_duplicate(candidate: Candidate, choice: DuplicateChoice) -> Change | None:
     # Без альбома в выборе остаётся тот, что нашёл разбор: по нему фильтруется очередь.
     album = choice.album if choice.album is not None else candidate.duplicate_album
@@ -317,6 +361,17 @@ def _describe_artist(candidate: Candidate) -> str:
             name += f" ({candidate.new_artist_disambiguation})"
         return f"новый «{name}»"
     return "не выбран"
+
+
+def _describe_cover(cover: CandidateCover | None) -> str:
+    if cover is None:
+        return "без обложки"
+    name = PurePosixPath(cover.path).name
+    if cover.source == CoverSource.FOLDER:
+        return f"из папки «{name}»"
+    if cover.source == CoverSource.EMBEDDED:
+        return f"из тегов «{name}»"
+    return cover.get_source_display()
 
 
 def _describe_duplicate(candidate: Candidate) -> str:

@@ -5,6 +5,7 @@ from typing import Any, cast, override
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Prefetch, QuerySet
+from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -27,10 +28,11 @@ from apps.core.models import ServiceSettings
 from apps.core.pagination import PageNumberPagination
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake import workflow
+from apps.intake.covers import preview_jpeg
 from apps.intake.filters import CandidateFilter
 from apps.intake.incoming import AUDIO_EXTENSIONS
 from apps.intake.issues import ISSUE_DESCRIPTIONS
-from apps.intake.models import Candidate, CandidateTrack
+from apps.intake.models import Candidate, CandidateTrack, CoverSource
 from apps.intake.releases import choose_release, search_title
 from apps.intake.selection import save_selection
 from apps.intake.serializers import (
@@ -192,9 +194,9 @@ class ScanView(APIView):
     retrieve=extend_schema(
         summary="Карточка кандидата",
         description=(
-            "Файлы, варианты каждого поля из всех источников, ошибки разбора, издания "
-            "из MusicBrainz, похожие исполнители словаря и альбомы этого исполнителя "
-            "в коллекции. Варианты полей трека лежат внутри трека.\n\n"
+            "Файлы, варианты каждого поля из всех источников, варианты обложки, ошибки "
+            "разбора, издания из MusicBrainz, похожие исполнители словаря и альбомы этого "
+            "исполнителя в коллекции. Варианты полей трека лежат внутри трека.\n\n"
             f"{CONFIDENCE_SCALE}\n\nКоды ошибок и предупреждений разбора:\n\n{ISSUE_CODES}"
         ),
         responses={
@@ -219,6 +221,7 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         "reject": ("intake.finish_candidate",),
         "accept": ("intake.finish_candidate",),
         "history": ("intake.view_candidate",),
+        "cover": ("intake.view_candidate",),
     }
     filterset_class = CandidateFilter
     search_fields = ("detected_artist", "detected_album", "path")
@@ -247,7 +250,7 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         if self.action in self.CARD_ACTIONS:
             tracks = CandidateTrack.objects.prefetch_related("proposals")
             queryset = queryset.select_related("chosen_artist").prefetch_related(
-                Prefetch("tracks", queryset=tracks), "proposals"
+                Prefetch("tracks", queryset=tracks), "proposals", "covers"
             )
         return queryset
 
@@ -316,6 +319,7 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
             "Набор выбора принимающего целиком: по каждому полю альбома и трека — вариант "
             "(`proposal`), своё значение (`value`) или «как в файле» (`as_is: true`); "
             "исполнитель — существующий эталон (`id`) или новый (`name`, `disambiguation`); "
+            "обложка — ID варианта из `covers` или `null`, если альбом без обложки; "
             "решение по похожему альбому коллекции. Чего в наборе нет, то не меняется.\n\n"
             "Сохранять можно сколько угодно раз: тот же набор ничего не меняет и не пишет "
             "в журнал, каждое изменённое поле — отдельная запись «Кандидат изменён» с тем, "
@@ -336,6 +340,7 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
                         {"field": "track_title", "track": 55, "proposal": 230},
                     ],
                     "artist": {"name": "Beck", "disambiguation": "американский музыкант"},
+                    "cover": 12,
                     "duplicate": {"decision": "new_edition", "album": 42},
                 },
             )
@@ -529,9 +534,14 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
             "Затем проверяется сохранённый выбор: нет ошибок разбора; выбран исполнитель; "
             "у альбома и у каждого трека есть название — выбранный вариант или «как в "
             "файле», если в файле оно есть; если в коллекции есть похожий альбом — принято "
-            "решение по нему, и оно выполнимо. Чего не хватает — 400 со списком.\n\n"
+            "решение по нему, и оно выполнимо; образ с CUE можно нарезать без потерь — "
+            "образы DSD и lossy-форматов (MP3, OGG, AAC, Opus) не принимаются, их нужно "
+            "положить файлами по трекам. Чего не хватает — 400 со списком.\n\n"
             "После подтверждения кандидат переходит в «добавляется», и добавление "
-            "в коллекцию идёт в фоне: бэкап, нарезка, теги, обложка, перенос, обновление LMS. "
+            "в коллекцию идёт в фоне: бэкап исходной папки, нарезка образов, теги, перенос "
+            "в коллекцию, записи в базе. Не получилось — всё откатывается, файлы возвращаются "
+            "в Incoming, кандидат — в работу тому, кто его подтвердил, а причина остаётся "
+            "предупреждением `adding_failed` в карточке и записью в журнале. "
             "Решение «отклонить» по похожему альбому отклоняет кандидата.\n\n"
             "Подтверждает только тот, кто взял кандидата; нужно право «Принимать "
             "и отклонять кандидатов», для «заменить» — ещё «Удаление»."
@@ -543,9 +553,11 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
                 ACCEPT_PROBLEMS,
                 description=(
                     "Подтверждать рано или ошибка в наборе. Ключи — только те, где что-то "
-                    "не так: `parse_errors`, `artist`, `duplicate` — списки сообщений, "
-                    "`fields` — поля без значения: `field`, `track` (ID трека кандидата "
-                    "или null) и `message`. Ошибки самого набора — как у «Сохранить выбор»."
+                    "не так: `parse_errors`, `artist`, `duplicate`, `image_format`, "
+                    "`target_path` — списки сообщений; `fields` — поля без значения: "
+                    "`field`, `track` (ID трека кандидата или null) и `message`; "
+                    "`track_numbers` — треки без номера или с повторяющимся номером: "
+                    "`track` и `message`. Ошибки самого набора — как у «Сохранить выбор»."
                 ),
                 examples=[
                     OpenApiExample(
@@ -609,6 +621,47 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         paginator = PageNumberPagination()
         page = paginator.paginate_queryset(entries, request, view=self) or []
         return paginator.get_paginated_response(JournalEntrySerializer(page, many=True).data)
+
+    @extend_schema(
+        summary="Обложка кандидата",
+        description=(
+            "Картинка варианта обложки из `covers` карточки. Для картинки из папки или "
+            "из тегов трека — JPEG не больше 500 px по длинной стороне, для Cover Art "
+            "Archive — перенаправление на его картинку. Доступно всем, кто видит Входящие."
+        ),
+        parameters=[
+            OpenApiParameter(
+                "cover_id",
+                OpenApiTypes.INT,
+                OpenApiParameter.PATH,
+                description="ID варианта из `covers` карточки.",
+            )
+        ],
+        responses={
+            (200, "image/jpeg"): OpenApiResponse(
+                OpenApiTypes.BINARY, description="Уменьшенная картинка обложки."
+            ),
+            302: OpenApiResponse(description="Обложка из Cover Art Archive: адрес в `Location`."),
+            401: NO_TOKEN,
+            403: NO_VIEW_RIGHT,
+            404: OpenApiResponse(
+                description="Кандидата или варианта нет, файл пропал или картинка не читается."
+            ),
+        },
+    )
+    @action(detail=True, methods=["get"], url_path=r"covers/(?P<cover_id>[0-9]+)")
+    def cover(self, request: Request, pk: str, cover_id: str) -> HttpResponse:
+        """Отдаёт картинку варианта обложки."""
+        candidate = self.get_object()
+        cover = candidate.covers.filter(pk=cover_id).first()
+        if cover is None:
+            raise Http404
+        if cover.source == CoverSource.COVERARTARCHIVE:
+            return HttpResponseRedirect(cover.preview_url)
+        image = preview_jpeg(cover)
+        if image is None:
+            raise Http404
+        return HttpResponse(image, content_type="image/jpeg")
 
     def _transition(
         self, transition: Callable[[User], Candidate], candidate: Candidate
