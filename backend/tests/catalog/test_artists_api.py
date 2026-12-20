@@ -671,12 +671,12 @@ class TestPermissions:
         assert not journal(JournalAction.UPDATE).exists()
         sync.assert_not_called()
 
-    def test_put_and_delete_are_not_allowed(self, make_user, client_for, beatles, sync):
+    def test_put_is_not_allowed(self, make_user, client_for, beatles, sync):
         owner = client_for(make_user(Role.OWNER))
 
         assert owner.put(url(beatles), {"name": "Fab Four"}, format="json").status_code == 405
-        assert owner.delete(url(beatles)).status_code == 405
-        assert Artist.objects.filter(pk=beatles.pk, deleted_at__isnull=True).exists()
+        beatles.refresh_from_db()
+        assert beatles.name == "Beatles"
 
 
 class TestAnonymous:

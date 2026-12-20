@@ -66,6 +66,64 @@ def trash_album(album: Album, user: User) -> None:
         )
 
 
+def delete_artist(artist: Artist, user: User) -> int:
+    """Убирает исполнителя из словаря.
+
+    Без единого альбома (ни в коллекции, ни в корзине) запись удаляется сразу: вместе
+    с псевдонимами и участием в чужих треках. Строка исполнителя в треках и теги в файлах
+    остаются как были. Если альбомы есть, каждый альбом из коллекции уходит в корзину,
+    а исполнитель получает `deleted_at` и пропадает из словаря. Запись удалится позже,
+    когда очистка корзины заберёт его последний альбом; восстановление любого альбома
+    вернёт и исполнителя.
+
+    Args:
+        artist: Исполнитель, который ещё не удалён.
+        user: Кто удаляет.
+
+    Returns:
+        Сколько альбомов ушло в корзину сейчас; альбомы, что там уже лежали, не считаются.
+
+    Raises:
+        TrashError: Папку альбома перенести не удалось. Альбомы, которые успели уйти,
+            остаются в корзине (каждый перенос записан в журнале), а `deleted_at`
+            не ставится: исполнитель остаётся в словаре.
+    """
+    albums = Album.objects.filter(artist=artist)
+    if not albums.exists():
+        with transaction.atomic():
+            # Запись журнала — до удаления: у удалённого объекта уже нет ID.
+            record(
+                JournalAction.DELETE,
+                user=user,
+                target=artist,
+                message=f"Исполнитель «{artist}» удалён из словаря.",
+            )
+            # Участие в чужих треках («feat.») защищено от удаления исполнителя.
+            TrackArtist.objects.filter(artist=artist).delete()
+            artist.delete()
+        return 0
+
+    moved = 0
+    for album in albums.active().select_related("artist"):
+        try:
+            trash_album(album, user)
+        except OSError as error:
+            raise TrashError(
+                f"Не удалось перенести в корзину альбом «{album}»: {reason(error)}."
+            ) from error
+        moved += 1
+    with transaction.atomic():
+        artist.deleted_at = timezone.now()
+        artist.save(update_fields=["deleted_at", "updated_at"])
+        record(
+            JournalAction.DELETE,
+            user=user,
+            target=artist,
+            message=f"Исполнитель «{artist}» удалён, альбомов в корзине: {albums.count()}.",
+        )
+    return moved
+
+
 def restore_album(album: Album, user: User) -> None:
     """Возвращает альбом из корзины на прежнее место в коллекции.
 

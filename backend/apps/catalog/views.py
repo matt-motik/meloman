@@ -43,7 +43,15 @@ from apps.catalog.serializers import (
     changed_fields,
 )
 from apps.catalog.tasks import request_lms_rescan, sync_album_files
-from apps.catalog.trash import TrashError, purge, reason, restore_album, trash_album, trash_contents
+from apps.catalog.trash import (
+    TrashError,
+    delete_artist,
+    purge,
+    reason,
+    restore_album,
+    trash_album,
+    trash_contents,
+)
 from apps.core.models import ServiceSettings
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake.covers import COVER_FILE
@@ -58,6 +66,7 @@ NO_VIEW_RIGHT = OpenApiResponse(description="Нет права просматр�
 NO_EDIT_RIGHT = OpenApiResponse(description="Нет права изменять альбомы и треки.")
 NO_VIEW_ARTISTS = OpenApiResponse(description="Нет права просматривать словарь исполнителей.")
 NO_ARTIST = OpenApiResponse(description="Исполнителя нет или он удалён.")
+NO_DELETE_ARTIST_RIGHT = OpenApiResponse(description="Нет права удалять исполнителей.")
 NO_TRASH_RIGHT = OpenApiResponse(description="Нет права переносить альбомы в корзину.")
 NO_RESTORE_RIGHT = OpenApiResponse(description="Нет права восстанавливать альбомы из корзины.")
 REFUSAL = inline_serializer("TrashRefusal", {"detail": serializers.CharField()})
@@ -595,6 +604,43 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
             404: NO_ARTIST,
         },
     ),
+    destroy=extend_schema(
+        summary="Удалить исполнителя",
+        description=(
+            "Без единого альбома исполнитель удаляется сразу, вместе с псевдонимами и "
+            "участием в чужих треках; запись об исполнителе в треках и теги файлов не "
+            "меняются. Если альбомы есть, все они уходят в корзину, а исполнитель пропадает "
+            "из словаря и окончательно удаляется, когда при очистке корзины уйдёт его "
+            "последний альбом. Восстановление любого из этих альбомов возвращает и "
+            "исполнителя. Альбомы, что уже лежали в корзине, там и остаются. Если папку "
+            "какого-то альбома перенести не удалось, удаление останавливается: альбомы, "
+            "которые успели уйти, остаются в корзине, а исполнитель в словаре — повторное "
+            "удаление продолжит с оставшихся. LMS обновится позже, в фоне. В журнал идёт "
+            "запись «Удаление», а на каждый альбом — «Перенос в корзину». "
+            "Нужна роль «Удаление»."
+        ),
+        responses={
+            204: OpenApiResponse(description="Исполнитель удалён."),
+            401: NO_TOKEN,
+            403: NO_DELETE_ARTIST_RIGHT,
+            404: NO_ARTIST,
+            409: OpenApiResponse(
+                REFUSAL,
+                description="Папку альбома перенести не удалось; в `detail` — какого и почему.",
+                examples=[
+                    OpenApiExample(
+                        "Нет прав на папку",
+                        value={
+                            "detail": (
+                                "Не удалось перенести в корзину альбом «The Beatles — Help! "
+                                "(1965)»: Отказано в доступе."
+                            )
+                        },
+                    )
+                ],
+            ),
+        },
+    ),
 )
 @extend_schema(tags=[ARTISTS_TAG])
 class ArtistViewSet(
@@ -602,7 +648,7 @@ class ArtistViewSet(
 ):
     permission_classes = (ModelPermissions,)
     action_permissions = {"merge": ("catalog.merge_artist",)}
-    http_method_names = ("get", "post", "patch", "options", "head")
+    http_method_names = ("get", "post", "patch", "delete", "options", "head")
     # Поиск по псевдонимам идёт подзапросом, поэтому исполнитель не двоится,
     # а счётчик альбомов верный.
     search_fields = ("name", "aliases__name")
@@ -676,6 +722,19 @@ class ArtistViewSet(
             # Задачи стартуют, только когда правка уже в базе: иначе они увидят старые значения.
             for album_id in sorted(album_ids):
                 transaction.on_commit(partial(sync_album_files.delay, album_id))
+
+    def destroy(self, request: Request, pk: str) -> Response:
+        """Удаляет исполнителя, а его альбомы отправляет в корзину."""
+        artist = self.get_object()
+        try:
+            moved = delete_artist(artist, cast(User, request.user))
+        except TrashError as error:
+            # Часть альбомов к этому времени уже ушла в корзину, и LMS о них должен узнать.
+            _request_rescan()
+            return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
+        if moved:
+            _request_rescan()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(
         summary="Слить исполнителей",
