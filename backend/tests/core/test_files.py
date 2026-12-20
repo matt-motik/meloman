@@ -15,6 +15,7 @@ from apps.core.files import (
     is_service_name,
     move,
     remove_empty_parents,
+    replace_unsafe,
     safe_name,
     tree_size,
 )
@@ -279,6 +280,25 @@ class TestRemoveEmptyParents:
 )
 def test_is_service_name(name, expected):
     assert is_service_name(name) is expected
+
+
+class TestReplaceUnsafe:
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("AC/DC", "AC_DC"),
+            ("a\\b:c", "a_b_c"),
+            # Края не трогаются: это лишь часть будущего имени.
+            ("Vol. ", "Vol. "),
+            ("...", "..."),
+            ("", ""),
+        ],
+    )
+    def test_replacements(self, text, expected):
+        assert replace_unsafe(text) == expected
+
+    def test_normalized_to_nfc(self):
+        assert replace_unsafe(unicodedata.normalize("NFD", "Café")) == "Café"
 
 
 class TestSafeName:

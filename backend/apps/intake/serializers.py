@@ -6,11 +6,13 @@ from rest_framework import serializers
 
 from apps.catalog.models import Album, Artist
 from apps.intake.artists import find_in_dictionary, find_similar_artists
+from apps.intake.chosen import chosen_album
 from apps.intake.collection import collection_albums
 from apps.intake.issues import IssueLevel
 from apps.intake.models import (
     TRACK_FIELDS,
     Candidate,
+    CandidateStatus,
     CandidateTrack,
     DuplicateDecision,
     Proposal,
@@ -24,6 +26,7 @@ from apps.intake.selection import (
     duplicate_problem,
     edition_after,
 )
+from apps.intake.target import candidate_target
 
 # Своё значение должно поместиться в поле альбома или трека, куда оно потом ляжет.
 FIELD_MAX_LENGTH = {
@@ -494,6 +497,15 @@ class CandidateDetailSerializer(CandidateSerializer):
     chosen_artist = ArtistRefSerializer(
         allow_null=True, help_text="Выбранный существующий исполнитель словаря."
     )
+    target_path = serializers.SerializerMethodField(
+        help_text=(
+            "Папка альбома в коллекции по текущему выбору и шаблону папок, например "
+            "`The Beatles/1965 - Help! [FLAC 16-44]`. null — пока не выбраны исполнитель "
+            "и названия или путь не построить (место занято, шаблон не подходит): "
+            "причину назовёт подтверждение. Считается только у кандидата, готового к проверке "
+            "или в работе."
+        )
+    )
 
     class Meta(CandidateSerializer.Meta):
         fields = (
@@ -507,6 +519,7 @@ class CandidateDetailSerializer(CandidateSerializer):
             "similar_artists",
             "collection_albums",
             "chosen_artist",
+            "target_path",
             "new_artist_name",
             "new_artist_disambiguation",
             "duplicate_decision",
@@ -538,6 +551,19 @@ class CandidateDetailSerializer(CandidateSerializer):
     def get_collection_albums(self, candidate: Candidate) -> list[dict[str, Any]]:
         """Альбомы этого исполнителя в коллекции: все издания и качества."""
         return list(CollectionAlbumSerializer(collection_albums(candidate), many=True).data)
+
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_target_path(self, candidate: Candidate) -> str | None:
+        """Папка альбома в коллекции; только у открытого кандидата, пока её можно построить."""
+        if candidate.status not in (CandidateStatus.READY, CandidateStatus.IN_PROGRESS):
+            return None
+        chosen = chosen_album(candidate)
+        if not chosen.has_names:
+            return None
+        target = candidate_target(candidate, chosen)
+        if target.album_folder is None or target.problems:
+            return None
+        return str(target.album_folder)
 
 
 def _count(candidate: Candidate, level: IssueLevel) -> int:

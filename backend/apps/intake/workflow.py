@@ -10,6 +10,7 @@
 подтверждение, отклонение, повторный разбор.
 """
 
+from collections import Counter
 from typing import Any
 
 from django.db import transaction
@@ -17,20 +18,23 @@ from django.utils import timezone
 
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
+from apps.intake.chosen import ChosenAlbum, ChosenTrack, chosen_album
 from apps.intake.issues import has_errors
 from apps.intake.models import (
     Candidate,
     CandidateStatus,
-    CandidateTrack,
     DuplicateDecision,
     ProposalField,
 )
+from apps.intake.target import candidate_target, has_dsd_image
 from apps.users.models import User
 
 # Из этих статусов отклонить и разобрать заново может любой с правом: кандидат
 # ни у кого не в работе. Кандидата в работе — только тот, кто его взял.
 OPEN_STATUSES = (CandidateStatus.READY, CandidateStatus.ERROR)
 PARSING_STATUSES = (CandidateStatus.NEW, CandidateStatus.ANALYZING)
+# Эти проблемы нужно решить до того, как имеет смысл проверять место в коллекции.
+_BEFORE_TARGET = frozenset({"artist", "fields", "track_numbers", "duplicate"})
 
 
 class TransitionError(Exception):
@@ -49,8 +53,9 @@ class NotReadyError(TransitionError):
     """Подтверждать рано: чего-то не хватает. API отдаёт это как 400 по полям.
 
     Attributes:
-        problems: Что не так — `parse_errors`, `artist`, `duplicate` (списки
-            сообщений) и `fields` (список `{field, track, message}`).
+        problems: Что не так — `parse_errors`, `artist`, `duplicate`, `dsd_image`,
+            `target_path` (списки сообщений), `fields` (список `{field, track, message}`)
+            и `track_numbers` (список `{track, message}`).
     """
 
     def __init__(self, problems: dict[str, list[Any]]) -> None:
@@ -256,9 +261,10 @@ def accept(candidate: Candidate, user: User) -> Candidate:
     """Подтверждает кандидата: альбом ставится в очередь на добавление в коллекцию.
 
     Подтверждение проверяет сохранённый выбор: нет ошибок разбора, выбран
-    исполнитель, у альбома и каждого трека есть название, по похожему альбому
-    коллекции принято решение. Решение «отклонить» по похожему альбому — то же
-    отклонение кандидата.
+    исполнитель, у альбома и каждого трека есть название, у каждого трека свой
+    номер на диске, по похожему альбому коллекции принято решение, а место в коллекции
+    для альбома свободно. Решение «отклонить» по похожему альбому — то же отклонение
+    кандидата.
 
     Args:
         candidate: Кандидат в работе у этого человека.
@@ -329,6 +335,7 @@ def _acceptance_problems(candidate: Candidate) -> dict[str, list[Any]]:
     from apps.intake.collection import collection_albums
     from apps.intake.selection import DuplicateChoice, duplicate_problem, edition_after
 
+    chosen = chosen_album(candidate)
     problems: dict[str, list[Any]] = {}
     if has_errors(candidate.parse_errors):
         problems["parse_errors"] = [
@@ -341,8 +348,10 @@ def _acceptance_problems(candidate: Candidate) -> dict[str, list[Any]]:
     elif artist is None and not candidate.new_artist_name:
         problems["artist"] = ["Выберите исполнителя: существующего из словаря или нового."]
 
-    if missing := _missing_titles(candidate):
+    if missing := _missing_titles(chosen):
         problems["fields"] = missing
+    if unnumbered := _track_number_problems(chosen):
+        problems["track_numbers"] = unnumbered
 
     decision = candidate.duplicate_decision
     if not decision:
@@ -359,28 +368,59 @@ def _acceptance_problems(candidate: Candidate) -> dict[str, list[Any]]:
         choice = DuplicateChoice(decision, candidate.duplicate_album)
         if problem := duplicate_problem(candidate, choice, edition_after(candidate, [])):
             problems["duplicate"] = [problem]
+
+    if has_dsd_image(chosen):
+        problems["dsd_image"] = [
+            "Образ DSD с CUE нельзя нарезать без перекодирования — положите альбом "
+            "файлами по трекам или отклоните."
+        ]
+    # Путь зависит от всего остального: пока названия, номера и решение по дубликату
+    # не в порядке, его ошибки были бы лишь эхом тех же проблем.
+    target = None if problems.keys() & _BEFORE_TARGET else candidate_target(candidate, chosen)
+    if target and target.problems:
+        problems["target_path"] = target.problems
     return problems
 
 
-def _missing_titles(candidate: Candidate) -> list[dict[str, Any]]:
+def _missing_titles(chosen: ChosenAlbum) -> list[dict[str, Any]]:
     """Название альбома и каждого трека: выбранный вариант или непустое «как в файле»."""
-    proposals = list(candidate.proposals.all())
-    required: list[tuple[str, CandidateTrack | None]] = [(ProposalField.ALBUM, None)]
-    required += [(ProposalField.TRACK_TITLE, track) for track in candidate.tracks.all()]
-    missing = []
-    for field, track in required:
-        track_id = track.pk if track else None
-        own = [p for p in proposals if p.field == field and p.track_id == track_id]
-        # «Как в файле» годится, только если в файле что-то есть.
-        if any(p.is_selected for p in own) or any(p.current_value.strip() for p in own):
-            continue
-        if track is None:
-            message = "Выберите название альбома — в файлах его нет."
-        else:
-            number = f"{track.track_number:02}" if track.track_number else "??"
-            message = f"Трек {track.disc_number}-{number}: выберите название — в файле его нет."
-        missing.append({"field": field, "track": track_id, "message": message})
+    missing: list[dict[str, Any]] = []
+    if not chosen.album:
+        missing.append(
+            {
+                "field": ProposalField.ALBUM,
+                "track": None,
+                "message": "Выберите название альбома — в файлах его нет.",
+            }
+        )
+    for track in chosen.tracks:
+        if not track.title:
+            message = f"{_position(track)}: выберите название — в файле его нет."
+            missing.append(
+                {"field": ProposalField.TRACK_TITLE, "track": track.id, "message": message}
+            )
     return missing
+
+
+def _track_number_problems(chosen: ChosenAlbum) -> list[dict[str, Any]]:
+    """Треки без номера и треки, у которых номер на диске повторяется."""
+    counts = Counter((t.disc_number, t.track_number) for t in chosen.tracks if t.track_number)
+    problems: list[dict[str, Any]] = []
+    for track in chosen.tracks:
+        if not track.track_number:
+            reason = "нет номера"
+        elif counts[track.disc_number, track.track_number] > 1:
+            reason = f"номер {track.track_number:02} повторяется на диске {track.disc_number}"
+        else:
+            continue
+        name = f"{_position(track)} «{track.title}»" if track.title else _position(track)
+        problems.append({"track": track.id, "message": f"{name}: {reason}."})
+    return problems
+
+
+def _position(track: ChosenTrack) -> str:
+    number = f"{track.track_number:02}" if track.track_number else "??"
+    return f"Трек {track.disc_number}-{number}"
 
 
 def _ensure_own_or_open(candidate: Candidate, user: User, action: str) -> None:

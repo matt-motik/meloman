@@ -18,6 +18,7 @@ from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.catalog.models import Album, Artist
 from apps.intake import workflow
+from apps.intake.chosen import chosen_album, file_value
 from apps.intake.models import (
     Candidate,
     CandidateTrack,
@@ -27,6 +28,7 @@ from apps.intake.models import (
     ProposalSource,
     as_is_key,
 )
+from apps.intake.target import expected_quality
 from apps.users.models import User
 
 # Своё значение человека надёжнее любого источника.
@@ -142,7 +144,8 @@ def duplicate_problem(candidate: Candidate, choice: DuplicateChoice, edition: st
     """Почему решение по похожему альбому нельзя выполнить; None — можно.
 
     «Рядом» не должно повторить альбом коллекции в том же издании и качестве,
-    «Дополнить» — добавить диски, которые в альбоме уже есть.
+    «Дополнить» — добавить диски, которые в альбоме уже есть. Качество берётся
+    будущее, как у файлов в коллекции: образ с CUE после нарезки станет FLAC.
 
     Args:
         candidate: Кандидат.
@@ -157,7 +160,8 @@ def duplicate_problem(candidate: Candidate, choice: DuplicateChoice, edition: st
         return None
     if choice.decision == DuplicateDecision.NEW_EDITION:
         same_edition = edition.strip().casefold() == album.edition.strip().casefold()
-        if same_edition and candidate.quality == album.quality:
+        quality = expected_quality(chosen_album(candidate))
+        if same_edition and quality == album.quality:
             return (
                 f"В коллекции уже есть «{album}» в том же издании и качестве "
                 f"({album.quality or 'качество не указано'}) — задайте другое издание "
@@ -176,16 +180,21 @@ def duplicate_problem(candidate: Candidate, choice: DuplicateChoice, edition: st
 
 
 def edition_after(candidate: Candidate, fields: list[FieldChoice]) -> str:
-    """Каким будет издание кандидата после сохранения набора."""
+    """Каким будет издание кандидата после сохранения набора.
+
+    Без выбора в наборе издание остаётся таким, как сейчас: отмеченный вариант или,
+    если ничего не отмечено, «как в файле» — то же, что в `chosen_album`.
+    """
     for choice in fields:
         if choice.field == ProposalField.EDITION and choice.track is None:
             if choice.proposal is not None:
                 return choice.proposal.proposed_value
-            return choice.value or ""
-    selected = candidate.proposals.filter(
-        field=ProposalField.EDITION, track__isnull=True, is_selected=True
-    ).first()
-    return selected.proposed_value if selected else ""
+            if choice.value is not None:
+                return choice.value
+            # «Как в файле»: вариант не отмечается, остаётся то, что в файле.
+            variants = candidate.proposals.filter(field=ProposalField.EDITION, track__isnull=True)
+            return file_value(variants)
+    return chosen_album(candidate).edition
 
 
 def _apply_field(candidate: Candidate, user: User, choice: FieldChoice) -> Change | None:

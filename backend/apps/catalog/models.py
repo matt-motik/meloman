@@ -46,6 +46,16 @@ class AudioFormat(models.TextChoices):
 
 DSD_FORMATS = frozenset({AudioFormat.DSF, AudioFormat.DFF})
 LOSSY_FORMATS = frozenset({AudioFormat.MP3, AudioFormat.AAC, AudioFormat.VORBIS, AudioFormat.OPUS})
+LOSSLESS_FORMATS = frozenset(
+    {
+        AudioFormat.FLAC,
+        AudioFormat.ALAC,
+        AudioFormat.WAV,
+        AudioFormat.AIFF,
+        AudioFormat.APE,
+        AudioFormat.WAVPACK,
+    }
+)
 
 
 def quality_label(

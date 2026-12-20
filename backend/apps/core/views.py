@@ -48,6 +48,8 @@ class ServiceSettingsView(generics.RetrieveUpdateAPIView[ServiceSettings]):
             "Пути — абсолютные и разные. В шаблоне папок допустимы {artist}, {album}, "
             "{year}, {edition}, {quality}, {genre}, {disc}, {track}, {title}; "
             "номер с нулём — {track:02}. "
+            "Подстановка без значения пропадает вместе со скобками вокруг неё, а диски "
+            "многодисковых альбомов ложатся в подпапки CD1, CD2, если в шаблоне нет {disc}. "
             "Отсутствующая папка не мешает сохранению — смотрите `folders` в ответе."
         ),
         responses={

@@ -46,7 +46,8 @@ from apps.audio.tags import AudioFile, AudioReadError, read_audio, split_number
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.catalog.genres import known_genres
-from apps.catalog.models import DSD_FORMATS, AudioFormat, quality_label
+from apps.catalog.models import DSD_FORMATS, AudioFormat
+from apps.catalog.quality import QualityItem, album_quality
 from apps.core.models import ServiceSettings
 from apps.intake.artists import artist_key, find_in_dictionary, style_artist, style_title
 from apps.intake.collection import albums_like
@@ -460,34 +461,27 @@ def _check_mixed_albums(analysis: _Analysis) -> None:
 
 def _quality(analysis: _Analysis) -> str:
     """Качество по файлам; разное качество и неверная пометка в имени — предупреждения."""
-    if not analysis.tracks:
+    result = album_quality([t.file.audio for t in analysis.tracks])
+    if result is None:
         return ""
-    # Битрейт у AAC и Opus плавает от трека к треку — сравниваем без него.
-    kinds = Counter(_kind(t.file.audio) for t in analysis.tracks)
-    kind = kinds.most_common(1)[0][0]
-    if len(kinds) > 1:
+    if len(result.kinds) > 1:
         analysis.issues.append(
             warning(
                 IssueCode.MIXED_QUALITY,
-                f"Треки разного качества: {', '.join(sorted(kinds))}.",
+                f"Треки разного качества: {', '.join(result.kinds)}.",
                 analysis.album.path,
             )
         )
-    same = [t.file.audio for t in analysis.tracks if _kind(t.file.audio) == kind]
-    sample = same[0]
-    bitrates = [audio.bitrate for audio in same if audio.bitrate]
-    average = round(sum(bitrates) / len(bitrates)) if bitrates else None
-    quality = quality_label(sample.format, sample.sample_rate, sample.bit_depth, average)
     for marker in _folder_markers(analysis.album):
-        if not _marker_matches(marker, sample):
+        if not _marker_matches(marker, result.sample):
             analysis.issues.append(
                 warning(
                     IssueCode.QUALITY_MISMATCH,
-                    f"В имени папки «{marker.text}», а файлы — {quality}.",
+                    f"В имени папки «{marker.text}», а файлы — {result.label}.",
                     analysis.album.path,
                 )
             )
-    return quality
+    return result.label
 
 
 # --- варианты полей ------------------------------------------------------------
@@ -1032,12 +1026,7 @@ def _country_code(text: str) -> str:
     return COUNTRIES.get(value.casefold(), "")
 
 
-def _kind(audio: AudioFile) -> str:
-    """Качество файла без битрейта: «FLAC 16-44», «AAC»."""
-    return quality_label(audio.format, audio.sample_rate, audio.bit_depth, None)
-
-
-def _marker_matches(marker: QualityMarker, audio: AudioFile) -> bool:
+def _marker_matches(marker: QualityMarker, audio: QualityItem) -> bool:
     """Сходится ли пометка из имени папки с тем, что на самом деле в файлах."""
     formats = _FORMAT_WORDS.get(marker.format)
     if formats is not None and audio.format not in formats:

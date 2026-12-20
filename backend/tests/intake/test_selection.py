@@ -3,8 +3,10 @@ from django.utils import timezone
 from rest_framework import status
 
 from apps.audit.models import JournalAction, JournalEntry
+from apps.catalog.models import AudioFormat
 from apps.intake import workflow
 from apps.intake.models import (
+    Candidate,
     CandidateStatus,
     DuplicateDecision,
     Proposal,
@@ -383,7 +385,24 @@ class TestDuplicate:
     def album(self):
         return AlbumFactory.create(title="Risk", edition="", quality="FLAC 16-44")
 
-    def test_new_edition_other_quality(self, candidate, put, album):
+    @pytest.fixture
+    def flac_track(self, candidate):
+        # Качество сравнивается по файлам кандидата: FLAC 16-44.
+        return CandidateTrackFactory.create(candidate=candidate)
+
+    def image(self, candidate, audio_format):
+        # Качество, записанное при разборе, — исходное: сравнивать нужно не его.
+        Candidate.objects.filter(pk=candidate.pk).update(quality="APE 16-44")
+        candidate.tracks.all().delete()
+        for number in (1, 2):
+            CandidateTrackFactory.create(
+                candidate=candidate,
+                path="Album/CDImage",
+                format=audio_format,
+                track_number=number,
+            )
+
+    def test_new_edition_other_quality(self, candidate, put, album, flac_track):
         album.quality = "FLAC 24-192"
         album.save()
 
@@ -395,13 +414,58 @@ class TestDuplicate:
         assert candidate.duplicate_album == album
         assert "«Добавить отдельным изданием»" in edits().get().message
 
-    def test_new_edition_same_edition_and_quality(self, candidate, put, album):
+    def test_new_edition_same_edition_and_quality(self, candidate, put, album, flac_track):
         response = put(candidate, {"duplicate": {"decision": "new_edition", "album": album.pk}})
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert "decision" in response.json()["duplicate"]
 
-    def test_new_edition_with_own_edition_in_same_set(self, candidate, put, album):
+    def test_new_edition_image_is_compared_as_flac(self, candidate, put, album):
+        # Образ APE нарежется на FLAC той же частоты и разрядности: качество то же.
+        self.image(candidate, AudioFormat.APE)
+
+        response = put(candidate, {"duplicate": {"decision": "new_edition", "album": album.pk}})
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "FLAC 16-44" in response.json()["duplicate"]["decision"][0]
+
+    def test_new_edition_ape_files_keep_their_quality(self, candidate, put, album, flac_track):
+        candidate.tracks.update(format=AudioFormat.APE)
+
+        response = put(candidate, {"duplicate": {"decision": "new_edition", "album": album.pk}})
+
+        assert response.status_code == status.HTTP_200_OK
+
+    def test_new_edition_with_edition_from_file(self, candidate, put, album, flac_track):
+        # Ничего не отмечено — издание такое, как в файле, и оно не совпадает с коллекцией.
+        variant(candidate, "Japan", field=ProposalField.EDITION, current_value="Japan")
+
+        response = put(candidate, {"duplicate": {"decision": "new_edition", "album": album.pk}})
+
+        assert response.status_code == status.HTTP_200_OK
+
+    def test_new_edition_as_is_in_set_takes_file_value(self, candidate, put, album, flac_track):
+        variant(
+            candidate,
+            "Japan",
+            field=ProposalField.EDITION,
+            current_value="Japan",
+            is_selected=True,
+        )
+        album.edition = "Japan"
+        album.save()
+
+        response = put(
+            candidate,
+            {
+                "fields": [{"field": "edition", "as_is": True}],
+                "duplicate": {"decision": "new_edition", "album": album.pk},
+            },
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_new_edition_with_own_edition_in_same_set(self, candidate, put, album, flac_track):
         response = put(
             candidate,
             {
@@ -412,7 +476,7 @@ class TestDuplicate:
 
         assert response.status_code == status.HTTP_200_OK
 
-    def test_new_edition_with_selected_variant(self, candidate, put, album):
+    def test_new_edition_with_selected_variant(self, candidate, put, album, flac_track):
         variant(candidate, "Japan", field=ProposalField.EDITION, is_selected=True)
 
         response = put(candidate, {"duplicate": {"decision": "new_edition", "album": album.pk}})
@@ -420,7 +484,7 @@ class TestDuplicate:
         assert response.status_code == status.HTTP_200_OK
 
     @pytest.mark.parametrize("way", ["proposal", "as_is"])
-    def test_new_edition_with_edition_chosen_in_set(self, candidate, put, album, way):
+    def test_new_edition_with_edition_chosen_in_set(self, candidate, put, album, flac_track, way):
         japan = variant(candidate, "Japan", field=ProposalField.EDITION)
         item = {"field": "edition", "proposal": japan.pk} if way == "proposal" else None
         item = item or {"field": "edition", "as_is": True}

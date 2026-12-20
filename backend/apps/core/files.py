@@ -161,10 +161,25 @@ def safe_name(name: str, *, max_bytes: int = 255) -> str:
     Returns:
         Имя в нормализованном виде NFC; `_`, если от исходного ничего не осталось.
     """
-    cleaned = _UNSAFE_CHARS.sub("_", unicodedata.normalize("NFC", name)).strip(" .")
+    cleaned = replace_unsafe(name).strip(" .")
     if len(cleaned.encode()) > max_bytes:
         cleaned = _truncate(cleaned, max_bytes)
     return cleaned or "_"
+
+
+def replace_unsafe(text: str) -> str:
+    """Заменяет запрещённые символы на `_`, остальное не трогает.
+
+    Нужна, когда текст — лишь часть имени, например название альбома внутри имени
+    папки: точка или пробел на краю такого текста безвредны, а `safe_name` их бы отрезал.
+
+    Args:
+        text: Любой текст; косые черты внутри него тоже заменяются, подпапок не возникает.
+
+    Returns:
+        Текст в нормализованном виде NFC.
+    """
+    return _UNSAFE_CHARS.sub("_", unicodedata.normalize("NFC", text))
 
 
 def _truncate(name: str, max_bytes: int) -> str:
