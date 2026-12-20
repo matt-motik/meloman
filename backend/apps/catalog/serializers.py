@@ -348,3 +348,63 @@ class ArtistMergeSerializer(serializers.Serializer[Artist]):
         if problems := merge_problems(cast(Artist, self.instance), attrs["into"]):
             raise serializers.ValidationError(problems)
         return attrs
+
+
+class TrashUserSerializer(serializers.Serializer[Any]):
+    """Пользователь, который убрал альбом или отклонил кандидата: ID и логин."""
+
+    id = serializers.IntegerField()
+    username = serializers.CharField()
+
+
+class TrashedAlbumSerializer(serializers.Serializer[Any]):
+    """Альбом в перечне корзины."""
+
+    id = serializers.IntegerField()
+    artist = serializers.CharField(help_text="Имя исполнителя.")
+    title = serializers.CharField()
+    year = serializers.IntegerField(allow_null=True)
+    edition = serializers.CharField()
+    quality = serializers.CharField()
+    deleted_at = serializers.DateTimeField(help_text="Когда альбом убрали в корзину.")
+    deleted_by = TrashUserSerializer(allow_null=True, help_text="Пусто — пользователя уже нет.")
+    size = serializers.IntegerField(
+        help_text="Сколько байт занимает папка альбома в корзине; 0 — папки нет."
+    )
+
+
+class RejectedInTrashSerializer(serializers.Serializer[Any]):
+    """Отклонённый кандидат с папкой в корзине."""
+
+    id = serializers.IntegerField()
+    path = serializers.CharField(help_text="Папка кандидата в Incoming; пусто — корень Incoming.")
+    finished_at = serializers.DateTimeField(allow_null=True, help_text="Когда его отклонили.")
+    finished_by = TrashUserSerializer(allow_null=True, help_text="Пусто — пользователя уже нет.")
+    size = serializers.IntegerField(
+        help_text="Сколько байт занимает папка в корзине; 0 — папки нет."
+    )
+
+
+class TrashContentsSerializer(serializers.Serializer[Any]):
+    """Перечень корзины: альбомы и отклонённые кандидаты, новые сверху."""
+
+    albums = TrashedAlbumSerializer(many=True)
+    rejected = RejectedInTrashSerializer(many=True)
+
+
+class TrashPurgeSerializer(serializers.Serializer[Any]):
+    """Что очистить: ID из перечня корзины. Оба списка обязательны, но могут быть пустыми."""
+
+    albums = serializers.ListField(
+        child=serializers.IntegerField(), help_text="ID альбомов из перечня."
+    )
+    rejected = serializers.ListField(
+        child=serializers.IntegerField(), help_text="ID отклонённых кандидатов из перечня."
+    )
+
+
+class TrashPurgeResultSerializer(serializers.Serializer[Any]):
+    """Сколько удалено при очистке корзины."""
+
+    albums = serializers.IntegerField(help_text="Сколько альбомов удалено.")
+    rejected = serializers.IntegerField(help_text="Сколько папок отклонённых кандидатов удалено.")

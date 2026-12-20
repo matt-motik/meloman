@@ -1,3 +1,4 @@
+import logging
 from functools import partial
 from pathlib import Path
 from typing import Any, cast, override
@@ -14,7 +15,7 @@ from drf_spectacular.utils import (
     extend_schema_view,
     inline_serializer,
 )
-from rest_framework import mixins, serializers, viewsets
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -36,12 +37,19 @@ from apps.catalog.serializers import (
     ArtistWriteSerializer,
     TrackSerializer,
     TrackUpdateSerializer,
+    TrashContentsSerializer,
+    TrashPurgeResultSerializer,
+    TrashPurgeSerializer,
     changed_fields,
 )
-from apps.catalog.tasks import sync_album_files
+from apps.catalog.tasks import request_lms_rescan, sync_album_files
+from apps.catalog.trash import TrashError, purge, reason, restore_album, trash_album, trash_contents
 from apps.core.models import ServiceSettings
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake.covers import COVER_FILE
+from apps.users.models import User
+
+logger = logging.getLogger(__name__)
 
 TAG = "Медиатека"
 ARTISTS_TAG = "Исполнители"
@@ -50,6 +58,16 @@ NO_VIEW_RIGHT = OpenApiResponse(description="Нет права просматр�
 NO_EDIT_RIGHT = OpenApiResponse(description="Нет права изменять альбомы и треки.")
 NO_VIEW_ARTISTS = OpenApiResponse(description="Нет права просматривать словарь исполнителей.")
 NO_ARTIST = OpenApiResponse(description="Исполнителя нет или он удалён.")
+NO_TRASH_RIGHT = OpenApiResponse(description="Нет права переносить альбомы в корзину.")
+NO_RESTORE_RIGHT = OpenApiResponse(description="Нет права восстанавливать альбомы из корзины.")
+REFUSAL = inline_serializer("TrashRefusal", {"detail": serializers.CharField()})
+PURGE_ERRORS = inline_serializer(
+    "TrashPurgeErrors",
+    {
+        "albums": serializers.ListField(child=serializers.CharField(), required=False),
+        "rejected": serializers.ListField(child=serializers.CharField(), required=False),
+    },
+)
 EDIT_ERRORS = inline_serializer(
     "EditErrors",
     {"non_field_errors": serializers.ListField(child=serializers.CharField(), required=False)},
@@ -106,6 +124,14 @@ def _save_edit(
 def _plain(value: Any) -> Any:
     """Значение для журнала: исполнитель — своим именем."""
     return value.name if isinstance(value, Artist) else value
+
+
+def _request_rescan() -> None:
+    """Просит LMS обновить библиотеку; сбой очереди не отменяет сделанное."""
+    try:
+        request_lms_rescan()
+    except Exception:
+        logger.exception("Не удалось поставить в очередь обновление LMS")
 
 
 @extend_schema(tags=[TAG])
@@ -214,8 +240,12 @@ class GenreListView(APIView):
 @extend_schema(tags=[TAG])
 class AlbumViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Album]):
     permission_classes = (ModelPermissions,)
-    http_method_names = ("get", "patch", "options", "head")
-    action_permissions = {"cover": ("catalog.view_album",)}
+    http_method_names = ("get", "post", "patch", "options", "head")
+    action_permissions = {
+        "cover": ("catalog.view_album",),
+        "trash": ("catalog.trash_album",),
+        "restore": ("catalog.restore_album",),
+    }
     filterset_class = AlbumFilter
     # Поиск по трекам идёт подзапросом, поэтому альбом не двоится, а счётчик треков верный.
     search_fields = ("title", "artist__name", "tracks__title")
@@ -224,17 +254,15 @@ class AlbumViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Album]
 
     @override
     def get_queryset(self) -> QuerySet[Album]:
-        queryset = (
-            Album.objects.active()
-            .select_related("artist")
-            .annotate(
-                track_count=Count("tracks"),
-                # Имя для сортировки («Beatles, The») или, если его нет, обычное имя.
-                artist_sort=Lower(Coalesce(NullIf("artist__sort_name", Value("")), "artist__name")),
-            )
+        # В корзину уходит альбом из коллекции, а возвращается оттуда только лежащий в корзине.
+        albums = Album.objects.trashed() if self.action == "restore" else Album.objects.active()
+        queryset = albums.select_related("artist").annotate(
+            track_count=Count("tracks"),
+            # Имя для сортировки («Beatles, The») или, если его нет, обычное имя.
+            artist_sort=Lower(Coalesce(NullIf("artist__sort_name", Value("")), "artist__name")),
         )
-        # Правка отвечает карточкой альбома, ей нужно то же, что и просмотру.
-        if self.action in ("retrieve", "partial_update"):
+        # Правка и восстановление отвечают карточкой альбома, ей нужно то же, что и просмотру.
+        if self.action in ("retrieve", "partial_update", "restore"):
             queryset = queryset.select_related("added_by").prefetch_related("tracks")
         return queryset
 
@@ -244,6 +272,8 @@ class AlbumViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Album]
             return AlbumDetailSerializer
         if self.action == "partial_update":
             return AlbumUpdateSerializer
+        if self.action == "restore":
+            return AlbumDetailSerializer
         return AlbumSerializer
 
     @override
@@ -277,6 +307,104 @@ class AlbumViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Album]
         if not file.is_file():
             raise Http404
         return FileResponse(file.open("rb"), content_type="image/jpeg")
+
+    @extend_schema(
+        summary="Убрать альбом в корзину",
+        description=(
+            "Папка альбома переезжает в `Trash/collection/` под тем же путём, что был в "
+            "коллекции, а из медиатеки альбом пропадает: его нет ни в списках, ни в карточке. "
+            "Корзина ничего не удаляет — файлы и запись остаются, пока владелец не очистит "
+            "корзину. Если папки на диске уже нет, альбом всё равно уходит в корзину, но "
+            "вернуть его оттуда нельзя: только очистить. Место в коллекции освобождается — "
+            "на нём может лечь другое издание. LMS обновится позже, в фоне. В журнал идёт "
+            "запись «Перенос в корзину». Нужна роль «Удаление»."
+        ),
+        request=None,
+        responses={
+            204: OpenApiResponse(description="Альбом в корзине."),
+            401: NO_TOKEN,
+            403: NO_TRASH_RIGHT,
+            404: OpenApiResponse(description="Альбома нет или он уже в корзине."),
+            409: OpenApiResponse(
+                REFUSAL,
+                description="Папку не удалось перенести, альбом остался в коллекции.",
+                examples=[
+                    OpenApiExample(
+                        "Нет прав на папку",
+                        value={
+                            "detail": "Не удалось перенести папку в корзину: Отказано в доступе."
+                        },
+                    )
+                ],
+            ),
+        },
+    )
+    @action(detail=True, methods=["post"])
+    def trash(self, request: Request, pk: str) -> Response:
+        """Переносит альбом в корзину."""
+        album = self.get_object()
+        try:
+            trash_album(album, cast(User, request.user))
+        except OSError as error:
+            return Response(
+                {"detail": f"Не удалось перенести папку в корзину: {reason(error)}."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        _request_rescan()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(
+        summary="Восстановить альбом из корзины",
+        description=(
+            "Папка возвращается на то место в коллекции, где лежала. Если оно занято — "
+            "на диске уже есть такая папка или другой альбом занимает этот путь, — или в "
+            "коллекции уже есть такой же альбом (исполнитель, название без учёта регистра, "
+            "издание и качество), восстановление отказывает, а не подбирает другое место: "
+            "сначала нужно разобраться с тем, что мешает. Отказывает и когда папки альбома "
+            "в корзине нет. Исполнитель, удалённый вместе с альбомом, возвращается тоже. "
+            "Пока альбом лежал в корзине, исполнителя могли переименовать, поэтому папка и "
+            "теги подтянутся к базе позже, в фоне. В журнал идёт запись «Восстановление "
+            "из корзины». В ответе карточка альбома. Нужна роль «Удаление»."
+        ),
+        request=None,
+        responses={
+            200: AlbumDetailSerializer,
+            401: NO_TOKEN,
+            403: NO_RESTORE_RIGHT,
+            404: OpenApiResponse(description="Альбома нет или он не в корзине."),
+            409: OpenApiResponse(
+                REFUSAL,
+                description="Альбом вернуть нельзя; в `detail` — причина, в корзине всё осталось.",
+                examples=[
+                    OpenApiExample(
+                        "Папка занята",
+                        value={"detail": "Папка «The Beatles/1965 - Help!» уже занята."},
+                    ),
+                    OpenApiExample(
+                        "Такой альбом есть",
+                        value={
+                            "detail": (
+                                "В коллекции уже есть этот альбом с тем же изданием и качеством."
+                            )
+                        },
+                    ),
+                    OpenApiExample(
+                        "Папки нет в корзине",
+                        value={"detail": "Папки альбома нет в корзине — восстанавливать нечего."},
+                    ),
+                ],
+            ),
+        },
+    )
+    @action(detail=True, methods=["post"])
+    def restore(self, request: Request, pk: str) -> Response:
+        """Возвращает альбом из корзины в коллекцию."""
+        album = self.get_object()
+        try:
+            restore_album(album, cast(User, request.user))
+        except TrashError as error:
+            return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
+        return Response(self.get_serializer(album).data)
 
 
 @extend_schema_view(
@@ -631,3 +759,89 @@ class ArtistViewSet(
             self.get_queryset().get(pk=target.pk), context=self.get_serializer_context()
         )
         return Response(card.data)
+
+
+@extend_schema(tags=[TAG])
+class TrashView(APIView):
+    permission_classes = (HasPermissions,)
+    required_permissions = ("catalog.view_album",)
+
+    @extend_schema(
+        summary="Корзина",
+        description=(
+            "Что лежит в корзине: альбомы из коллекции и папки отклонённых кандидатов, новые "
+            "сверху, без пагинации. У каждой записи размер папки в байтах — сколько места "
+            "освободит очистка; 0, если папки уже нет. Корзина ничего не удаляет сама: "
+            "всё лежит, пока владелец не очистит её. Доступно всем ролям."
+        ),
+        responses={
+            200: TrashContentsSerializer,
+            401: NO_TOKEN,
+            403: NO_VIEW_RIGHT,
+        },
+    )
+    def get(self, request: Request) -> Response:
+        """Отдаёт перечень корзины."""
+        return Response(TrashContentsSerializer(trash_contents()).data)
+
+
+@extend_schema(tags=[TAG])
+class TrashPurgeView(APIView):
+    permission_classes = (HasPermissions,)
+    required_permissions = ("catalog.purge_trash",)
+
+    @extend_schema(
+        summary="Очистить корзину",
+        description=(
+            "Окончательно удаляет с диска и из базы выбранные альбомы и папки отклонённых "
+            "кандидатов. Необратимо; доступно только владельцу. Присылать нужно ID из "
+            "перечня корзины, оба списка обязательны и могут быть пустыми: удаляется только "
+            "то, что человек видел в перечне. ID, которых уже нет в корзине (перечень мог "
+            "устареть), молча пропускаются, а альбомы, которые не в корзине, не трогаются "
+            "никогда. Вместе с альбомом уходят его треки и сообщения об ошибках; исполнитель, "
+            "удалённый вместе с альбомами, — когда не осталось ни одного его альбома. "
+            "Отклонённый кандидат остаётся в списке принятых решений, без папки в корзине. "
+            "В журнал идёт одна запись «Очистка корзины» с перечнем удалённого. В ответе — "
+            "сколько удалено."
+        ),
+        request=TrashPurgeSerializer,
+        responses={
+            200: OpenApiResponse(
+                TrashPurgeResultSerializer,
+                examples=[OpenApiExample("Удалено", value={"albums": 2, "rejected": 1})],
+            ),
+            400: OpenApiResponse(
+                PURGE_ERRORS,
+                description="Не хватает списка или в нём не ID — ошибка под именем списка.",
+                examples=[OpenApiExample("Нет списка", value={"rejected": ["Обязательное поле."]})],
+            ),
+            401: NO_TOKEN,
+            403: OpenApiResponse(description="Нет права очищать корзину."),
+            409: OpenApiResponse(
+                REFUSAL,
+                description="Папку не удалось удалить; записи в базе не изменились.",
+                examples=[
+                    OpenApiExample(
+                        "Нет прав",
+                        value={"detail": "Не удалось очистить корзину: Permission denied."},
+                    )
+                ],
+            ),
+        },
+    )
+    def post(self, request: Request) -> Response:
+        """Очищает корзину от выбранного."""
+        serializer = TrashPurgeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            albums, rejected = purge(
+                serializer.validated_data["albums"],
+                serializer.validated_data["rejected"],
+                cast(User, request.user),
+            )
+        except OSError as error:
+            return Response(
+                {"detail": f"Не удалось очистить корзину: {reason(error)}."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response({"albums": albums, "rejected": rejected})
