@@ -7,7 +7,7 @@ from apps.catalog.models import AudioFormat
 from apps.core.models import ServiceSettings
 from apps.intake.chosen import chosen_album
 from apps.intake.models import DuplicateDecision, ProposalField
-from apps.intake.target import candidate_target, expected_quality, has_dsd_image
+from apps.intake.target import candidate_target, expected_quality, image_problem
 from tests.factories import (
     AlbumFactory,
     CandidateFactory,
@@ -18,6 +18,10 @@ from tests.factories import (
 pytestmark = pytest.mark.django_db
 
 FOLDER = "The Beatles/1965 - Help! [FLAC 16-44]"
+DSD_MESSAGE = (
+    "Образ DSD с CUE нельзя нарезать без перекодирования — положите альбом "
+    "файлами по трекам или отклоните."
+)
 
 
 @pytest.fixture
@@ -81,7 +85,7 @@ class TestRegularFiles:
         assert set(target.files) == set(candidate.tracks.values_list("pk", flat=True))
         assert target.quality == "FLAC 16-44"
         assert target.problems == []
-        assert not target.dsd_image
+        assert target.image_problem is None
 
     def test_other_formats_keep_extension_and_format(self, collection):
         tracks = [
@@ -117,7 +121,7 @@ class TestRegularFiles:
 
         target = candidate_target(candidate_of(*tracks, year=""))
 
-        assert not target.dsd_image
+        assert target.image_problem is None
         assert target.quality == "DSD64"
         assert [path.name for path in target.files.values()] == ["01 - Track 1.dsf"]
 
@@ -171,16 +175,6 @@ class TestImage:
         assert [path.name for path in target.files.values()] == ["01 - A.wv"]
         assert target.quality == "WV 16-44"
 
-    def test_lossy_image_keeps_its_format(self, collection):
-        tracks = image_tracks(
-            AudioFormat.MP3, path="Album/CDImage.mp3", bit_depth=None, bitrate=320
-        )
-
-        target = candidate_target(candidate_of(*tracks, year=""))
-
-        assert target.quality == "MP3 320"
-        assert [path.suffix for path in target.files.values()] == [".mp3", ".mp3"]
-
     def test_image_and_files_in_one_album(self, collection):
         tracks = [
             *image_tracks(AudioFormat.WAV, bit_depth=24, sample_rate=96_000),
@@ -213,19 +207,70 @@ class TestImage:
 
         target = candidate_target(candidate)
 
-        assert target.dsd_image
+        assert target.image_problem == DSD_MESSAGE
         assert target.album_folder is None
         assert target.files == {}
         assert target.problems == []
-        assert has_dsd_image(chosen_album(candidate))
+        assert image_problem(chosen_album(candidate)) == DSD_MESSAGE
 
     def test_dff_image_too(self, collection):
         tracks = image_tracks(AudioFormat.DFF, sample_rate=5_644_800, bit_depth=None)
 
-        assert has_dsd_image(chosen_album(candidate_of(*tracks)))
+        assert image_problem(chosen_album(candidate_of(*tracks))) == DSD_MESSAGE
 
-    def test_lossless_image_is_not_dsd(self, collection):
-        assert not has_dsd_image(chosen_album(candidate_of(*image_tracks(AudioFormat.FLAC))))
+    @pytest.mark.parametrize(
+        ("audio_format", "name"),
+        [
+            (AudioFormat.MP3, "MP3"),
+            (AudioFormat.VORBIS, "OGG"),
+            (AudioFormat.AAC, "AAC"),
+            (AudioFormat.OPUS, "Opus"),
+        ],
+    )
+    def test_lossy_image_is_not_laid_out(self, collection, audio_format, name):
+        tracks = image_tracks(audio_format, bit_depth=None, bitrate=192)
+        candidate = candidate_of(*tracks)
+
+        target = candidate_target(candidate)
+
+        assert target.image_problem == (
+            f"Образ {name} с CUE нельзя точно нарезать без перекодирования — "
+            "положите альбом файлами по трекам или отклоните."
+        )
+        assert target.album_folder is None
+        assert target.files == {}
+
+    def test_first_bad_image_is_named(self, collection):
+        tracks = [
+            {"path": "CD1/image.mp3", "format": AudioFormat.MP3, "bit_depth": None},
+            {"path": "CD1/image.mp3", "format": AudioFormat.MP3, "bit_depth": None},
+            {"path": "CD2/image.dsf", "format": AudioFormat.DSF, "bit_depth": None},
+            {"path": "CD2/image.dsf", "format": AudioFormat.DSF, "bit_depth": None},
+        ]
+
+        problem = image_problem(chosen_album(candidate_of(*tracks)))
+
+        assert problem is not None
+        assert problem.startswith("Образ MP3 с CUE")
+
+    def test_lossless_image_is_fine(self, collection):
+        for audio_format in (AudioFormat.FLAC, AudioFormat.APE, AudioFormat.WAVPACK):
+            tracks = image_tracks(audio_format)
+
+            assert image_problem(chosen_album(candidate_of(*tracks))) is None
+
+    def test_lossy_in_separate_files_is_fine(self, collection):
+        tracks = [
+            {"path": "Album/01.mp3", "format": AudioFormat.MP3, "bit_depth": None, "bitrate": 320},
+            {"path": "Album/02.mp3", "format": AudioFormat.MP3, "bit_depth": None, "bitrate": 320},
+        ]
+
+        candidate = candidate_of(*tracks)
+        target = candidate_target(candidate)
+
+        assert image_problem(chosen_album(candidate)) is None
+        assert target.image_problem is None
+        assert [path.suffix for path in target.files.values()] == [".mp3", ".mp3"]
 
 
 class TestExpectedQuality:

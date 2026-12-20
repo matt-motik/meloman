@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from apps.catalog.layout import AlbumValues, Layout, LayoutError, TrackValues, build_layout
-from apps.catalog.models import DSD_FORMATS, LOSSLESS_FORMATS, Album, AudioFormat
+from apps.catalog.models import DSD_FORMATS, LOSSY_FORMATS, Album, AudioFormat
 from apps.catalog.quality import FileQuality, QualityItem, album_quality
 from apps.core.models import ServiceSettings
 from apps.intake.chosen import ChosenAlbum, ChosenTrack, chosen_album
@@ -28,27 +28,47 @@ class Target:
         files: Путь каждого трека относительно коллекции по ID трека кандидата.
         quality: Качество будущих файлов: образ с CUE после нарезки станет FLAC.
         problems: Что мешает, по-человечески; пусто — класть можно.
-        dsd_image: Образ DSD с CUE: его нельзя нарезать без перекодирования,
-            поэтому раскладка не строится.
+        image_problem: Образ с CUE, который нельзя нарезать без перекодирования
+            (DSD или lossy): сообщение для человека, раскладка не строится.
     """
 
     album_folder: PurePosixPath | None = None
     files: dict[int, PurePosixPath] = field(default_factory=dict)
     quality: str = ""
     problems: list[str] = field(default_factory=list)
-    dsd_image: bool = False
+    image_problem: str | None = None
 
 
-def has_dsd_image(chosen: ChosenAlbum) -> bool:
-    """Есть ли в альбоме образ DSD с CUE."""
+def image_problem(chosen: ChosenAlbum) -> str | None:
+    """Почему образ с CUE нельзя нарезать; None — образов нет или они нарезаются.
+
+    Нарезка точная только у образов без потерь: DSD и lossy пришлось бы
+    перекодировать, а это испортит звук.
+
+    Args:
+        chosen: Итоговые значения кандидата.
+
+    Returns:
+        Сообщение для человека.
+    """
     images = _image_ids(chosen.tracks)
-    return any(t.id in images and t.source.format in DSD_FORMATS for t in chosen.tracks)
+    advice = "положите альбом файлами по трекам или отклоните."
+    for track in chosen.tracks:
+        if track.id not in images:
+            continue
+        if track.source.format in DSD_FORMATS:
+            return f"Образ DSD с CUE нельзя нарезать без перекодирования — {advice}"
+        if track.source.format in LOSSY_FORMATS:
+            name = AudioFormat(track.source.format).label
+            return f"Образ {name} с CUE нельзя точно нарезать без перекодирования — {advice}"
+    return None
 
 
 def candidate_target(candidate: Candidate, chosen: ChosenAlbum | None = None) -> Target:
     """Строит раскладку кандидата и проверяет, свободно ли место.
 
-    Образ с CUE в lossless нарежется на FLAC, остальные треки сохранят формат.
+    Образ с CUE нарежется на FLAC, остальные треки сохранят формат. Образ, который
+    нельзя нарезать без потерь, раскладки не получает — только `image_problem`.
     Диски уходят в подпапки, если их больше одного или кандидат дополняет альбом.
     «Дополнить» не строит папку альбома по шаблону, а кладёт новые диски в папку
     того альбома, который дополняют.
@@ -61,8 +81,8 @@ def candidate_target(candidate: Candidate, chosen: ChosenAlbum | None = None) ->
         Раскладка. Ошибка шаблона и занятое место попадают в `problems`, а не вылетают.
     """
     chosen = chosen or chosen_album(candidate)
-    if has_dsd_image(chosen):
-        return Target(dsd_image=True)
+    if problem := image_problem(chosen):
+        return Target(image_problem=problem)
 
     quality = expected_quality(chosen)
 
@@ -132,8 +152,9 @@ def _expected(chosen: ChosenAlbum) -> list[tuple[QualityItem, str]]:
 
 def _expected_file(track: ChosenTrack, image: bool) -> tuple[QualityItem, str]:
     audio = track.source
-    if image and audio.format in LOSSLESS_FORMATS:
-        # Образ режется на FLAC той же частоты и разрядности.
+    if image:
+        # Образ режется на FLAC той же частоты и разрядности. Образы DSD и lossy
+        # приёмка не пропускает, так что их «качество» здесь ни на что не влияет.
         return FileQuality(AudioFormat.FLAC, audio.sample_rate, audio.bit_depth), FLAC_EXTENSION
     return audio, PurePosixPath(audio.path).suffix.lower()
 

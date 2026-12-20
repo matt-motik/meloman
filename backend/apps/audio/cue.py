@@ -5,7 +5,10 @@
 `FILE`, `TRACK nn AUDIO` и `INDEX`. Остальное (`FLAGS`, `ISRC`, `REM COMMENT`,
 мусорные строки) пропускается — скачанные CUE редко бывают чистыми.
 
-Время в CUE — `мм:сс:кк`, где кк — кадры компакт-диска, 75 в секунде.
+Время в CUE — `мм:сс:кк`, где кк — кадры компакт-диска, 75 в секунде. Точная
+позиция хранится в кадрах: миллисекунды из них только считаются, и резать по ним
+нельзя — кадр в 44,1 кГц это ровно 588 сэмплов, а округление до миллисекунд
+сдвигает границу на десятки сэмплов.
 """
 
 import re
@@ -35,15 +38,25 @@ class CueTrack:
         number: Номер трека.
         title: Название.
         performer: Исполнитель трека, если указан.
-        start_ms: Начало трека (`INDEX 01`), мс от начала файла.
-        pregap_ms: Начало паузы перед треком (`INDEX 00`), если есть.
+        start_frame: Начало трека (`INDEX 01`), кадры CUE от начала файла.
+        pregap_frame: Начало паузы перед треком (`INDEX 00`), если есть.
     """
 
     number: int
     title: str = ""
     performer: str = ""
-    start_ms: int | None = None
-    pregap_ms: int | None = None
+    start_frame: int | None = None
+    pregap_frame: int | None = None
+
+    @property
+    def start_ms(self) -> int | None:
+        """Начало трека в миллисекундах."""
+        return None if self.start_frame is None else frames_to_ms(self.start_frame)
+
+    @property
+    def pregap_ms(self) -> int | None:
+        """Начало паузы перед треком в миллисекундах."""
+        return None if self.pregap_frame is None else frames_to_ms(self.pregap_frame)
 
 
 @dataclass
@@ -112,14 +125,35 @@ class CueChoice:
 
 @dataclass
 class TrackSpan:
-    """Трек образа: в каком файле и с какой по какую миллисекунду."""
+    """Трек образа: в каком файле и с какого по какой кадр.
+
+    Attributes:
+        audio: Имя аудиофайла в папке.
+        number: Номер трека в CUE.
+        title: Название из CUE.
+        performer: Исполнитель трека из CUE.
+        start_frame: Начало трека, кадры CUE от начала файла.
+        end_frame: Конец трека (начало следующего); None — до конца файла.
+        file_ms: Длительность файла, мс: конец последнего трека не записан в CUE.
+    """
 
     audio: str
     number: int
     title: str
     performer: str
-    start_ms: int
-    end_ms: int
+    start_frame: int
+    end_frame: int | None
+    file_ms: int
+
+    @property
+    def start_ms(self) -> int:
+        """Начало трека в миллисекундах."""
+        return frames_to_ms(self.start_frame)
+
+    @property
+    def end_ms(self) -> int:
+        """Конец трека в миллисекундах."""
+        return self.file_ms if self.end_frame is None else frames_to_ms(self.end_frame)
 
 
 def parse_cue(text: str) -> CueSheet:
@@ -296,7 +330,8 @@ def track_spans(sheet: CueSheet, match: CueMatch, durations: dict[str, int]) -> 
         durations: Длительность каждого аудиофайла в миллисекундах.
 
     Returns:
-        Треки по порядку с файлом и границами.
+        Треки по порядку с файлом и границами в кадрах; конец последнего трека
+        файла не задан — он идёт до конца файла.
 
     Raises:
         CueError: Номера не по порядку, у трека нет начала или оно за концом файла.
@@ -315,24 +350,51 @@ def track_spans(sheet: CueSheet, match: CueMatch, durations: dict[str, int]) -> 
             if track.number <= previous_number:
                 raise CueError(f"Трек {track.number:02} идёт не по порядку.")
             previous_number = track.number
-            if track.start_ms is None:
+            if track.start_frame is None:
                 raise CueError(f"У трека {track.number:02} нет INDEX 01 — неизвестно начало.")
-            if track.start_ms >= length:
+            if frames_to_ms(track.start_frame) >= length:
                 raise CueError(f"Трек {track.number:02} начинается за пределами файла «{audio}».")
-            if starts and track.start_ms <= starts[-1]:
+            if starts and track.start_frame <= starts[-1]:
                 raise CueError(f"Трек {track.number:02} начинается раньше предыдущего.")
-            starts.append(track.start_ms)
-        ends = [*starts[1:], length]
+            starts.append(track.start_frame)
+        ends = [*starts[1:], None]
         spans.extend(
-            TrackSpan(audio, track.number, track.title, track.performer, start, end)
+            TrackSpan(audio, track.number, track.title, track.performer, start, end, length)
             for track, start, end in zip(cue_file.tracks, starts, ends, strict=True)
         )
     return spans
 
 
+def to_frames(minutes: int, seconds: int, frames: int) -> int:
+    """Время CUE в кадрах от начала файла: 03:47:51 → 17 076."""
+    return (minutes * 60 + seconds) * FRAMES_PER_SECOND + frames
+
+
+def frames_to_ms(frames: int) -> int:
+    """Кадры CUE в миллисекунды, с округлением: 17 076 → 227 680."""
+    return round(frames * 1000 / FRAMES_PER_SECOND)
+
+
+def frames_to_samples(frames: int, sample_rate: int) -> int:
+    """Кадры CUE в номер сэмпла: на 44,1 кГц кадр — ровно 588 сэмплов.
+
+    Деление целочисленное, и границы идут встык: конец одного трека — это
+    тот же сэмпл, с которого начинается следующий, даже если частота не
+    делится на 75 нацело (32 кГц).
+
+    Args:
+        frames: Позиция в кадрах CUE.
+        sample_rate: Частота дискретизации файла, Гц.
+
+    Returns:
+        Номер сэмпла от начала файла.
+    """
+    return frames * sample_rate // FRAMES_PER_SECOND
+
+
 def to_ms(minutes: int, seconds: int, frames: int) -> int:
     """Время CUE в миллисекундах: 03:47:51 → 227 680."""
-    return round((minutes * 60 + seconds + frames / FRAMES_PER_SECOND) * 1000)
+    return frames_to_ms(to_frames(minutes, seconds, frames))
 
 
 def _apply_index(track: CueTrack | None, rest: str, line_number: int) -> None:
@@ -344,12 +406,12 @@ def _apply_index(track: CueTrack | None, rest: str, line_number: int) -> None:
     seconds, frames = int(match["sec"]), int(match["frame"])
     if seconds >= 60 or frames >= FRAMES_PER_SECOND:
         raise CueError(f"Строка {line_number}: неверное время «{rest}».")
-    position = to_ms(int(match["min"]), seconds, frames)
+    position = to_frames(int(match["min"]), seconds, frames)
     number = int(match["number"])
     if number == 0:
-        track.pregap_ms = position
+        track.pregap_frame = position
     elif number == 1:
-        track.start_ms = position
+        track.start_frame = position
 
 
 def _apply_rem(sheet: CueSheet, rest: str) -> None:

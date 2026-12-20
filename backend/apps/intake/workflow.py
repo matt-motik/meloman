@@ -26,7 +26,7 @@ from apps.intake.models import (
     DuplicateDecision,
     ProposalField,
 )
-from apps.intake.target import candidate_target, has_dsd_image
+from apps.intake.target import candidate_target, image_problem
 from apps.users.models import User
 
 # Из этих статусов отклонить и разобрать заново может любой с правом: кандидат
@@ -53,7 +53,7 @@ class NotReadyError(TransitionError):
     """Подтверждать рано: чего-то не хватает. API отдаёт это как 400 по полям.
 
     Attributes:
-        problems: Что не так — `parse_errors`, `artist`, `duplicate`, `dsd_image`,
+        problems: Что не так — `parse_errors`, `artist`, `duplicate`, `image_format`,
             `target_path` (списки сообщений), `fields` (список `{field, track, message}`)
             и `track_numbers` (список `{track, message}`).
     """
@@ -369,11 +369,8 @@ def _acceptance_problems(candidate: Candidate) -> dict[str, list[Any]]:
         if problem := duplicate_problem(candidate, choice, edition_after(candidate, [])):
             problems["duplicate"] = [problem]
 
-    if has_dsd_image(chosen):
-        problems["dsd_image"] = [
-            "Образ DSD с CUE нельзя нарезать без перекодирования — положите альбом "
-            "файлами по трекам или отклоните."
-        ]
+    if problem := image_problem(chosen):
+        problems["image_format"] = [problem]
     # Путь зависит от всего остального: пока названия, номера и решение по дубликату
     # не в порядке, его ошибки были бы лишь эхом тех же проблем.
     target = None if problems.keys() & _BEFORE_TARGET else candidate_target(candidate, chosen)

@@ -6,7 +6,8 @@
 
 ## Разработка
 
-Нужны Python 3.14 и [uv](https://docs.astral.sh/uv/).
+Нужны Python 3.14, [uv](https://docs.astral.sh/uv/) и ffmpeg: он режет образы с CUE на треки.
+Если ffmpeg нет в PATH, путь к нему задаёт переменная `FFMPEG_BINARY`.
 
 ```bash
 cp .env.template .env    # и вписать SECRET_KEY

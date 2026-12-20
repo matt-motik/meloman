@@ -25,9 +25,13 @@ def make_flac(
     bits: int = 16,
     channels: int = 2,
     picture: bool = False,
+    samples: int | None = None,
 ) -> Path:
-    """FLAC из одного блока STREAMINFO: длительность есть, звука нет."""
-    total = int(sample_rate * seconds)
+    """FLAC из одного блока STREAMINFO: длительность есть, звука нет.
+
+    Длина задаётся секундами или, если нужно точное число сэмплов, параметром `samples`.
+    """
+    total = int(sample_rate * seconds) if samples is None else samples
     packed = (sample_rate << 44) | ((channels - 1) << 41) | ((bits - 1) << 36) | total
     info = struct.pack(">HH", 4096, 4096) + bytes(6) + packed.to_bytes(8, "big") + bytes(16)
     path.write_bytes(b"fLaC" + bytes([0x80]) + len(info).to_bytes(3, "big") + info)

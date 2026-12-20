@@ -155,6 +155,9 @@ MUSICBRAINZ_CONTACT = env.str(
     "MUSICBRAINZ_CONTACT", default="https://github.com/matt-motik/meloman"
 )
 
+# ffmpeg режет образы с CUE на треки. По умолчанию ищется в PATH.
+FFMPEG_BINARY = env.str("FFMPEG_BINARY", default="ffmpeg")
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Meloman API",
     "DESCRIPTION": (

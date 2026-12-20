@@ -373,44 +373,79 @@ class TestTrackNumbers:
         assert list(self.problems(accept, candidate)) == ["track_numbers"]
 
 
-class TestDsdImage:
-    def dsd_image(self, candidate):
+DSD_MESSAGE = (
+    "Образ DSD с CUE нельзя нарезать без перекодирования — положите альбом "
+    "файлами по трекам или отклоните."
+)
+
+
+class TestImageFormat:
+    def image(self, candidate, audio_format=AudioFormat.DSF):
+        sample_rate = 2_822_400 if audio_format == AudioFormat.DSF else 44_100
         for number in (2, 3):
             CandidateTrackFactory.create(
                 candidate=candidate,
-                path="Album/Image.dsf",
-                format=AudioFormat.DSF,
-                sample_rate=2_822_400,
+                path=f"Album/Image.{audio_format}",
+                format=audio_format,
+                sample_rate=sample_rate,
                 bit_depth=None,
                 track_number=number,
             )
 
-    def test_image_cannot_be_cut(self, anna, accept, add_to_collection):
+    def test_dsd_image_cannot_be_cut(self, anna, accept, add_to_collection):
         candidate = ready(anna)
-        self.dsd_image(candidate)
+        self.image(candidate)
 
         response = accept(candidate)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert response.json()["dsd_image"] == [
-            "Образ DSD с CUE нельзя нарезать без перекодирования — положите альбом "
-            "файлами по трекам или отклоните."
+        assert response.json()["image_format"] == [DSD_MESSAGE]
+        add_to_collection.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("audio_format", "name"),
+        [
+            (AudioFormat.MP3, "MP3"),
+            (AudioFormat.VORBIS, "OGG"),
+            (AudioFormat.AAC, "AAC"),
+            (AudioFormat.OPUS, "Opus"),
+        ],
+    )
+    def test_lossy_image_cannot_be_cut(self, anna, accept, add_to_collection, audio_format, name):
+        candidate = ready(anna)
+        self.image(candidate, audio_format)
+
+        response = accept(candidate)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.json()["image_format"] == [
+            f"Образ {name} с CUE нельзя точно нарезать без перекодирования — положите "
+            "альбом файлами по трекам или отклоните."
         ]
         add_to_collection.assert_not_called()
 
     def test_reported_with_other_problems(self, anna, accept):
         candidate = ready(anna, chosen_artist=None)
-        self.dsd_image(candidate)
+        self.image(candidate)
 
-        assert {"artist", "fields", "dsd_image"} <= set(accept(candidate).json())
+        assert {"artist", "fields", "image_format"} <= set(accept(candidate).json())
 
-    def test_dsd_in_separate_files_is_fine(self, anna, accept, add_to_collection):
+    @pytest.mark.parametrize(
+        ("audio_format", "path", "sample_rate"),
+        [
+            (AudioFormat.DSF, "Album/02.dsf", 2_822_400),
+            (AudioFormat.MP3, "Album/02.mp3", 44_100),
+        ],
+    )
+    def test_separate_files_are_fine(
+        self, anna, accept, add_to_collection, audio_format, path, sample_rate
+    ):
         candidate = ready(anna)
         CandidateTrackFactory.create(
             candidate=candidate,
-            path="Album/02.dsf",
-            format=AudioFormat.DSF,
-            sample_rate=2_822_400,
+            path=path,
+            format=audio_format,
+            sample_rate=sample_rate,
             bit_depth=None,
             track_number=2,
         )
