@@ -160,13 +160,18 @@ COVERART_URL = env.str("COVERART_URL", default="https://coverartarchive.org/")
 # ffmpeg режет образы с CUE на треки. По умолчанию ищется в PATH.
 FFMPEG_BINARY = env.str("FFMPEG_BINARY", default="ffmpeg")
 
+# Папка с музыкой, которую видят и Django, и Nginx. Задана — треки для прослушивания отдаёт
+# Nginx: перемотка работает, и Gunicorn не занят, пока трек играет. Пусто (разработка
+# без Docker) — отдаёт сам Django, целиком и без перемотки.
+AUDIO_ACCEL_ROOT = env.str("AUDIO_ACCEL_ROOT", default="")
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Meloman API",
     "DESCRIPTION": (
         "API каталогизатора lossless-коллекции: приёмка альбомов из Incoming, "
         "медиатека, словарь исполнителей, пользователи и журнал действий.\n\n"
-        "Все методы, кроме входа, требуют токен: получите его в "
-        "`POST /api/v1/auth/token/` и нажмите Authorize."
+        "Все методы, кроме входа и прослушивания трека по ссылке из его карточки, "
+        "требуют токен: получите его в `POST /api/v1/auth/token/` и нажмите Authorize."
     ),
     "VERSION": VERSION,
     # Одно перечисление в карточке кандидата и в наборе выбора — одна схема.

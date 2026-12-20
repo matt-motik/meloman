@@ -50,6 +50,13 @@ def musicbrainz_off(settings):
     settings.MUSICBRAINZ_ENABLED = False
 
 
+@pytest.fixture(autouse=True)
+def audio_from_django(settings):
+    # Файлы для прослушивания отдаёт Django, даже если в окружении разработчика
+    # задана папка для Nginx. Кому нужен Nginx, задаёт её сам.
+    settings.AUDIO_ACCEL_ROOT = ""
+
+
 def musicbrainz_json(name: str) -> dict:
     """Ответ MusicBrainz из tests/fixtures/musicbrainz: настоящий, сокращённый до нужных полей."""
     data: dict = json.loads((MUSICBRAINZ_FIXTURES / f"{name}.json").read_text())

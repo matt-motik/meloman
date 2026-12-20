@@ -26,6 +26,7 @@ Meloman помогает держать в порядке коллекцию м�
 - **Замечает повторы**: если такой альбом уже есть в коллекции, предлагает положить новый рядом как другое издание, заменить старый, дополнить его недостающими дисками или отказаться
 - **Ищет в MusicBrainz и Cover Art Archive**: издания и обложки находятся при разборе и ручным поиском, а какое издание взять, решает пользователь с ролью «Пополнение»
 - **Распределяет работу**: альбомы ждут в очереди, пользователь берёт альбом себе, и пока альбом у него, другие его не правят; альбом можно вернуть в очередь, подтвердить или отклонить, всё это остаётся в истории
+- **Даёт послушать**: трек из Входящих или из медиатеки играет прямо в браузере, если браузер знает формат: FLAC, WAV, MP3, AAC, OGG, Opus
 - **Сам кладёт альбом в коллекцию**: в фоне режет образ с CUE на отдельные треки FLAC без потери качества, записывает теги и обложку, раскладывает файлы по шаблону папок; исходники на это время лежат в бэкапе, и если что-то пошло не так, всё возвращается как было
 - **Сообщает LMS**: после любых изменений в коллекции LMS сам обновляет библиотеку
 - **Медиатека**: альбомы и треки, поиск, фильтры по исполнителю, жанру, году и формату; если поправить альбом, папка и теги в файлах обновятся сами
@@ -52,6 +53,7 @@ Meloman помогает держать в порядке коллекцию м�
   - [Документация API](#документация-api)
   - [Авторизация](#авторизация)
   - [Путь альбома от Incoming до LMS](#путь-альбома)
+  - [Прослушивание](#прослушивание)
   - [Эндпоинты API](#эндпоинты)
   - [Примеры запросов](#примеры)
   - [Фоновые задачи](#фоновые-задачи)
@@ -248,6 +250,7 @@ uv run celery -A config beat -l info
 | **MUSICBRAINZ_CONTACT** | Контакт, который MusicBrainz просит указывать в запросах | https://github.com/matt-motik/meloman |
 | **COVERART_URL** | Адрес Cover Art Archive | https://coverartarchive.org/ |
 | **FFMPEG_BINARY** | Путь к ffmpeg, если его нет в PATH | ffmpeg |
+| **AUDIO_ACCEL_ROOT** | Папка с музыкой, которую видит и Nginx: тогда треки для прослушивания отдаёт он, с перемоткой. В Docker задаётся в `docker-compose.yml`, без Docker не нужна | — |
 
 Только для Docker Compose:
 
@@ -316,7 +319,7 @@ Meloman работает только в домашней сети, по HTTP, �
 
 ### 🔐 Авторизация
 
-Все методы, кроме входа и обновления токенов, ждут заголовок:
+Все методы, кроме входа, обновления токенов и [прослушивания](#прослушивание), ждут заголовок:
 
 ```
 Authorization: Bearer <access>
@@ -337,7 +340,7 @@ Authorization: Bearer <access>
 1. Новую музыку кладут в Incoming: копируют с компьютера или туда её переносит торрент-клиент.
 2. Meloman проверяет Incoming по расписанию или по команде (`POST /api/v1/scan/`). Каждый новый альбом становится **кандидатом** — так в API называется альбом, который ждёт проверки. В папку, куда ещё что-то копируется, сервис не лезет: ждёт, пока файлы не будут меняться `settle_minutes` минут.
 3. В фоне сервис разбирает альбом: читает теги и CUE, исправляет кодировку, смотрит на имена папок и файлов, сверяется со словарём исполнителей, ищет издание в MusicBrainz и обложку в Cover Art Archive. Для каждого поля он собирает варианты и отмечает, откуда взят каждый и насколько ему можно верить. Заодно находит похожих исполнителей и похожие альбомы в коллекции.
-4. Пользователь с ролью «Пополнение» берёт альбом себе, выбирает варианты, исполнителя и обложку, решает, что делать с повтором, и подтверждает. Можно и передумать: вернуть альбом в очередь, отклонить его или разобрать заново.
+4. Пользователь с ролью «Пополнение» берёт альбом себе, может послушать треки, выбирает варианты, исполнителя и обложку, решает, что делать с повтором, и подтверждает. Можно и передумать: вернуть альбом в очередь, отклонить его или разобрать заново.
 5. В фоне альбом переезжает в коллекцию, строго по одному. Исходные папки на это время уходят в бэкап. Образ с CUE режется на отдельные треки FLAC без потери качества, в файлы записываются теги, обложка сохраняется как `cover.jpg`, а альбом раскладывается по шаблону папок вместе со сканами и логами. Новый исполнитель попадает в словарь. Когда всё готово, бэкап удаляется; если что-то сломалось, файлы возвращаются в Incoming, будто ничего не было.
 6. LMS получает команду обновить библиотеку, и альбом сразу можно слушать.
 
@@ -364,6 +367,16 @@ ready | error | in_progress → rejected   отклонить
 ready | error | in_progress → new        разобрать заново
 ```
 
+<div id="прослушивание"></div>
+
+### 🎧 Прослушивание
+
+У каждого трека в карточке кандидата, в карточке альбома и в списке треков есть `audio_url` — готовая ссылка, которую можно отдать тегу `<audio>` или просто открыть в браузере. Токен по ней не нужен: `<audio>` не умеет его присылать, поэтому в ссылке есть подпись. Ссылка работает 2 часа и только для того, кто открыл карточку, а при каждом открытии карточка выдаёт новую. Если пользователя заблокируют или он потеряет право смотреть Входящие или медиатеку, его ссылки перестанут работать.
+
+Браузеры играют FLAC, WAV, MP3, AAC, OGG и Opus. ALAC и AIFF играет только Safari, APE, WavPack, DSF и DFF — никто, поэтому у таких треков `playable: false`, а `audio_url` пустой. Трек из образа с CUE отдаётся всем файлом образа, а где он начинается и кончается, видно по `cue_start_ms` и `cue_end_ms`.
+
+Права проверяет Django, а сам файл в Docker отдаёт Nginx. Так работает перемотка, и Gunicorn не занят, пока трек играет. Без Docker файл отдаёт Django, и трек играет только с начала.
+
 <div id="эндпоинты"></div>
 
 ### 🌐 Эндпоинты API
@@ -387,6 +400,7 @@ ready | error | in_progress → new        разобрать заново
 | GET | `/candidates/{id}/` | Карточка: треки, варианты полей, обложки, похожие исполнители и альбомы, ошибки разбора |
 | GET | `/candidates/{id}/history/` | История: кто брал альбом, что менял и чем всё закончилось |
 | GET | `/candidates/{id}/covers/{cover_id}/` | Картинка одной из найденных обложек |
+| GET | `/candidates/{id}/tracks/{track_id}/audio/` | Послушать трек; ссылку с подписью даёт `audio_url` в карточке, токен не нужен |
 | POST | `/candidates/{id}/take/` | Взять себе |
 | PUT | `/candidates/{id}/selection/` | Сохранить выбор: поля, исполнитель, обложка, что делать с повтором |
 | GET | `/candidates/{id}/musicbrainz-search/` | Поискать издание в MusicBrainz вручную |
@@ -407,6 +421,7 @@ ready | error | in_progress → new        разобрать заново
 | POST | `/albums/{id}/restore/` | Вернуть из корзины |
 | GET | `/tracks/` | Треки: поиск и фильтры |
 | GET, PATCH | `/tracks/{id}/` | Трек; изменить |
+| GET | `/tracks/{id}/audio/` | Послушать трек; ссылку с подписью даёт `audio_url` в карточке альбома или трека, токен не нужен |
 | GET | `/genres/` | Все жанры коллекции |
 | GET | `/trash/` | Что лежит в корзине и сколько места занимает |
 | POST | `/trash/purge/` | Очистить корзину: удаляется только то, что перечислено в запросе |
@@ -483,6 +498,12 @@ curl -s "$API/candidates/?status=ready" -H "Authorization: Bearer $TOKEN" | jq '
 
 ```bash
 curl -s -X POST $API/candidates/1/take/ -H "Authorization: Bearer $TOKEN"
+```
+
+Послушать первый трек, прежде чем решать. Ссылка из карточки открывается в браузере без токена:
+
+```bash
+curl -s $API/candidates/1/ -H "Authorization: Bearer $TOKEN" | jq -r '.tracks[0].audio_url'
 ```
 
 Подтвердить. Здесь исполнитель новый, и он попадёт в словарь; уже известного указывают по ID: `{"artist": {"id": 3}}`. Остальные поля останутся такими, как их отметил разбор:
@@ -586,6 +607,7 @@ meloman/
 │   │   │   ├── cue.py
 │   │   │   ├── encoding.py
 │   │   │   ├── names.py
+│   │   │   ├── preview.py
 │   │   │   ├── split.py
 │   │   │   ├── tags.py
 │   │   │   └── writer.py
@@ -737,6 +759,7 @@ meloman/
 │   │   │   ├── test_cue.py
 │   │   │   ├── test_encoding.py
 │   │   │   ├── test_names.py
+│   │   │   ├── test_preview.py
 │   │   │   ├── test_split.py
 │   │   │   ├── test_tags.py
 │   │   │   └── test_writer.py
@@ -761,6 +784,7 @@ meloman/
 │   │   │   ├── test_quality.py
 │   │   │   ├── test_sync_task.py
 │   │   │   ├── test_tagging.py
+│   │   │   ├── test_track_audio_api.py
 │   │   │   ├── test_track_edit_api.py
 │   │   │   ├── test_tracks_api.py
 │   │   │   ├── test_trash.py
@@ -783,6 +807,7 @@ meloman/
 │   │   │   ├── test_adding.py
 │   │   │   ├── test_analysis.py
 │   │   │   ├── test_api.py
+│   │   │   ├── test_api_audio.py
 │   │   │   ├── test_api_covers.py
 │   │   │   ├── test_api_musicbrainz.py
 │   │   │   ├── test_api_workflow.py
@@ -887,7 +912,7 @@ uv run python readme_gen.py   # тесты, отчёт в coverage.txt и обн
 ### 📊 Результаты тестов
 
 ```
-2103 passed
+2186 passed
 ```
 
 ### 📈 Покрытие
@@ -900,6 +925,7 @@ apps/audio/__init__.py                 0      0      0      0   100%
 apps/audio/cue.py                    219      0     80      0   100%
 apps/audio/encoding.py                50      0     14      0   100%
 apps/audio/names.py                  227      0     76      0   100%
+apps/audio/preview.py                 57      0     16      0   100%
 apps/audio/split.py                   86      0     28      0   100%
 apps/audio/tags.py                   167      0     68      0   100%
 apps/audio/writer.py                 173      0     58      0   100%
@@ -921,14 +947,14 @@ apps/catalog/filters.py               21      0      0      0   100%
 apps/catalog/genres.py                 7      0      2      0   100%
 apps/catalog/keys.py                   9      0      0      0   100%
 apps/catalog/layout.py               126      0     40      0   100%
-apps/catalog/models.py               170      0     18      0   100%
+apps/catalog/models.py               174      0     18      0   100%
 apps/catalog/quality.py               32      0      2      0   100%
-apps/catalog/serializers.py          188      0     34      0   100%
+apps/catalog/serializers.py          194      0     34      0   100%
 apps/catalog/tagging.py               17      0      2      0   100%
 apps/catalog/tasks.py                 79      0     20      0   100%
 apps/catalog/trash.py                124      0     24      0   100%
 apps/catalog/urls.py                   8      0      0      0   100%
-apps/catalog/views.py                238      0     36      0   100%
+apps/catalog/views.py                247      0     36      0   100%
 apps/core/__init__.py                  0      0      0      0   100%
 apps/core/admin.py                    22      0      0      0   100%
 apps/core/apps.py                      4      0      0      0   100%
@@ -936,7 +962,7 @@ apps/core/files.py                    84      0     22      0   100%
 apps/core/filters.py                   5      0      0      0   100%
 apps/core/locks.py                    15      0      2      0   100%
 apps/core/models.py                   82      0     12      0   100%
-apps/core/openapi.py                   8      0      0      0   100%
+apps/core/openapi.py                  14      0      0      0   100%
 apps/core/pagination.py                6      0      0      0   100%
 apps/core/permissions.py              20      0      2      0   100%
 apps/core/serializers.py              45      0      4      0   100%
@@ -959,13 +985,13 @@ apps/intake/models.py                149      0      4      0   100%
 apps/intake/releases.py              134      0     28      0   100%
 apps/intake/scanner.py                97      0     22      0   100%
 apps/intake/selection.py             193      0     80      0   100%
-apps/intake/serializers.py           292      0     74      0   100%
+apps/intake/serializers.py           298      0     74      0   100%
 apps/intake/tagging.py                10      0      0      0   100%
 apps/intake/target.py                 78      0     20      0   100%
 apps/intake/tasks.py                  90      0     14      0   100%
 apps/intake/trash.py                  61      0     14      0   100%
 apps/intake/urls.py                    6      0      0      0   100%
-apps/intake/views.py                 213      0     18      0   100%
+apps/intake/views.py                 228      0     22      0   100%
 apps/intake/workflow.py              203      0     90      0   100%
 apps/integrations/__init__.py          0      0      0      0   100%
 apps/integrations/coverart.py         42      0     10      0   100%
@@ -993,10 +1019,10 @@ apps/users/urls.py                     6      0      0      0   100%
 apps/users/views.py                  179      0      6      0   100%
 config/__init__.py                     2      0      0      0   100%
 config/celery.py                       6      0      0      0   100%
-config/settings.py                    43      0      0      0   100%
+config/settings.py                    44      0      0      0   100%
 config/urls.py                         5      0      0      0   100%
 ------------------------------------------------------------------------------
-TOTAL                               6508      0   1478      0   100%
+TOTAL                               6612      0   1498      0   100%
 ```
 
 > 📄 Отчёт покрытия также сохранён в [`coverage.txt`](coverage.txt)
@@ -1056,6 +1082,10 @@ TOTAL                               6508      0   1478      0   100%
 | | [🔧 parse_artist_folder](docs/api/apps/audio/names.md#parse_artist_folder) | Разбирает имя папки исполнителя: хвосты в скобках — это издание, а не имя. |
 | | [🔧 parse_file_name](docs/api/apps/audio/names.md#parse_file_name) | Разбирает имя аудиофайла без расширения. |
 | | [🔧 parse_quality](docs/api/apps/audio/names.md#parse_quality) | Разбирает пометку качества: «24Bit-96kHz», «DSD256», «MP3 320», «FLAC». |
+| [**`apps/audio/preview.py`**](docs/api/apps/audio/preview.md) | | |
+| | [🔧 audio_url](docs/api/apps/audio/preview.md#audio_url) | Ссылка на прослушивание трека; пусто без запроса или если браузер формат не играет. |
+| | [🔧 check_sign](docs/api/apps/audio/preview.md#check_sign) | Пускает по подписи из `?sign=`, если ссылка годится для этого трека и права ещё есть. |
+| | [🔧 audio_response](docs/api/apps/audio/preview.md#audio_response) | Файл трека для тега `<audio>`. |
 | [**`apps/audio/split.py`**](docs/api/apps/audio/split.md) | | |
 | | [📦 SplitError](docs/api/apps/audio/split.md#spliterror) | Образ нарезать не удалось; сообщение — для человека. |
 | | [📦 Cut](docs/api/apps/audio/split.md#cut) | Один трек, который нужно вырезать из образа. |
@@ -1130,6 +1160,7 @@ TOTAL                               6508      0   1478      0   100%
 | | [📦 AudioProperties](docs/api/apps/catalog/models.md#audioproperties) | Технические свойства аудиофайла: общие для трека коллекции и файла кандидата. |
 | | [⚙️ AudioProperties.quality](docs/api/apps/catalog/models.md#audioproperties-quality) | Качество файла: «FLAC 24-96», «DSD64», «MP3 320». |
 | | [⚙️ AudioProperties.duration](docs/api/apps/catalog/models.md#audioproperties-duration) | Длительность для человека: «3:25», «1:02:07». |
+| | [⚙️ AudioProperties.playable](docs/api/apps/catalog/models.md#audioproperties-playable) | Играет ли браузер этот формат. |
 | | [📦 Artist](docs/api/apps/catalog/models.md#artist) | Исполнитель — эталонная запись словаря. |
 | | [⚙️ Artist.save](docs/api/apps/catalog/models.md#artist-save) | Сохраняет исполнителя, пересчитывая ключ имени. |
 | | [📦 ArtistAlias](docs/api/apps/catalog/models.md#artistalias) | Другое написание имени исполнителя, которое разбор сразу узнаёт. |
@@ -1152,6 +1183,7 @@ TOTAL                               6508      0   1478      0   100%
 | | [📦 AlbumRefSerializer](docs/api/apps/catalog/serializers.md#albumrefserializer) | Альбом, к которому относится трек. |
 | | [📦 AlbumSerializer](docs/api/apps/catalog/serializers.md#albumserializer) | Альбом в списке медиатеки. |
 | | [📦 DiscTrackSerializer](docs/api/apps/catalog/serializers.md#disctrackserializer) | Трек на диске альбома. |
+| | [⚙️ DiscTrackSerializer.get_audio_url](docs/api/apps/catalog/serializers.md#disctrackserializer-get_audio_url) | Ссылка на прослушивание; без запроса в контексте её не построить. |
 | | [📦 DiscSerializer](docs/api/apps/catalog/serializers.md#discserializer) | Диск альбома с треками по порядку. |
 | | [📦 AlbumDetailSerializer](docs/api/apps/catalog/serializers.md#albumdetailserializer) | Карточка альбома: издание, место в коллекции и треки по дискам. |
 | | [⚙️ AlbumDetailSerializer.get_discs](docs/api/apps/catalog/serializers.md#albumdetailserializer-get_discs) | Треки альбома, разложенные по дискам. |
@@ -1196,6 +1228,7 @@ TOTAL                               6508      0   1478      0   100%
 | | [⚙️ AlbumViewSet.cover](docs/api/apps/catalog/views.md#albumviewset-cover) | Отдаёт обложку альбома из его папки. |
 | | [⚙️ AlbumViewSet.trash](docs/api/apps/catalog/views.md#albumviewset-trash) | Переносит альбом в корзину. |
 | | [⚙️ AlbumViewSet.restore](docs/api/apps/catalog/views.md#albumviewset-restore) | Возвращает альбом из корзины в коллекцию. |
+| | [⚙️ TrackViewSet.audio](docs/api/apps/catalog/views.md#trackviewset-audio) | Отдаёт файл трека, если подпись в ссылке верна. |
 | | [⚙️ ArtistViewSet.destroy](docs/api/apps/catalog/views.md#artistviewset-destroy) | Удаляет исполнителя, а его альбомы отправляет в корзину. |
 | | [⚙️ ArtistViewSet.merge](docs/api/apps/catalog/views.md#artistviewset-merge) | Сливает исполнителя с эталоном. |
 | | [⚙️ TrashView.get](docs/api/apps/catalog/views.md#trashview-get) | Отдаёт перечень корзины. |
@@ -1230,6 +1263,7 @@ TOTAL                               6508      0   1478      0   100%
 | [**`apps/core/openapi.py`**](docs/api/apps/core/openapi.md) | | |
 | | [🔧 forbidden](docs/api/apps/core/openapi.md#forbidden) | 403 без права: DRF отвечает стандартным текстом, а описание говорит, какого права нет. |
 | | [🔧 field_errors](docs/api/apps/core/openapi.md#field_errors) | Ошибки проверки: ключ — поле, значение — список сообщений. |
+| | [🔧 audio_delivery](docs/api/apps/core/openapi.md#audio_delivery) | Абзац описания прослушивания: кто отдаёт файл, Nginx или Django. |
 | [**`apps/core/pagination.py`**](docs/api/apps/core/pagination.md) | | |
 | | [📦 PageNumberPagination](docs/api/apps/core/pagination.md#pagenumberpagination) | Постраничный вывод: 50 записей по умолчанию, клиент может попросить до 200. |
 | [**`apps/core/permissions.py`**](docs/api/apps/core/permissions.md) | | |
@@ -1371,6 +1405,7 @@ TOTAL                               6508      0   1478      0   100%
 | | [⚙️ CandidateSerializer.get_warning_count](docs/api/apps/intake/serializers.md#candidateserializer-get_warning_count) | Сколько предупреждений разбора. |
 | | [📦 ProposalSerializer](docs/api/apps/intake/serializers.md#proposalserializer) | Вариант значения поля от одного источника. |
 | | [📦 CandidateTrackSerializer](docs/api/apps/intake/serializers.md#candidatetrackserializer) | Трек кандидата с вариантами его полей. |
+| | [⚙️ CandidateTrackSerializer.get_audio_url](docs/api/apps/intake/serializers.md#candidatetrackserializer-get_audio_url) | Ссылка на прослушивание; без запроса в контексте её не построить. |
 | | [📦 ReleaseVariantSerializer](docs/api/apps/intake/serializers.md#releasevariantserializer) | Издание альбома из MusicBrainz — вариант для выбора. |
 | | [📦 SimilarArtistSerializer](docs/api/apps/intake/serializers.md#similarartistserializer) | Исполнитель словаря, похожий на исполнителя кандидата. |
 | | [📦 CollectionAlbumSerializer](docs/api/apps/intake/serializers.md#collectionalbumserializer) | Альбом коллекции, похожий на кандидата: другое издание или тот же альбом. |
@@ -1416,6 +1451,7 @@ TOTAL                               6508      0   1478      0   100%
 | | [⚙️ CandidateViewSet.accept](docs/api/apps/intake/views.md#candidateviewset-accept) | Сохраняет итоговый набор и подтверждает кандидата. |
 | | [⚙️ CandidateViewSet.history](docs/api/apps/intake/views.md#candidateviewset-history) | Отдаёт записи журнала по кандидату. |
 | | [⚙️ CandidateViewSet.cover](docs/api/apps/intake/views.md#candidateviewset-cover) | Отдаёт картинку варианта обложки. |
+| | [⚙️ CandidateViewSet.track_audio](docs/api/apps/intake/views.md#candidateviewset-track_audio) | Отдаёт файл трека кандидата, если подпись в ссылке верна. |
 | [**`apps/intake/workflow.py`**](docs/api/apps/intake/workflow.md) | | |
 | | [📦 TransitionError](docs/api/apps/intake/workflow.md#transitionerror) | Переход невозможен; сообщение — для человека. |
 | | [📦 WrongStatusError](docs/api/apps/intake/workflow.md#wrongstatuserror) | Кандидат не в том статусе: его уже взяли, вернули или закрыли. |
@@ -1533,7 +1569,7 @@ TOTAL                               6508      0   1478      0   100%
 - [x] Медиатека, исполнители, корзина, сообщения об ошибках
 - [x] Docker Compose для NAS, образ в GHCR
 - [x] README, Swagger и Redoc, отчёт о покрытии
-- [ ] Прослушивание альбома при проверке (Nginx, X-Accel-Redirect)
+- [x] Прослушивание альбома при проверке (Nginx, X-Accel-Redirect)
 - [ ] Веб-интерфейс на Vue 3
 - [ ] Установка на NAS и подключение к LMS
 - [ ] Сравнение двух изданий альбома, когда решается, что делать с повтором

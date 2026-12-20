@@ -202,6 +202,29 @@ class TestTrack:
         # Admin показывает качество и для пустой строки-шаблона инлайна.
         assert Track().quality == ""
 
+    @pytest.mark.parametrize(
+        ("audio_format", "playable"),
+        [
+            (AudioFormat.FLAC, True),
+            (AudioFormat.WAV, True),
+            (AudioFormat.MP3, True),
+            (AudioFormat.AAC, True),
+            (AudioFormat.VORBIS, True),
+            (AudioFormat.OPUS, True),
+            (AudioFormat.ALAC, False),
+            (AudioFormat.AIFF, False),
+            (AudioFormat.APE, False),
+            (AudioFormat.WAVPACK, False),
+            (AudioFormat.DSF, False),
+            (AudioFormat.DFF, False),
+        ],
+    )
+    def test_playable(self, audio_format, playable):
+        assert TrackFactory.build(format=audio_format).playable is playable
+
+    def test_playable_of_empty_row(self):
+        assert Track().playable is False
+
     def test_str(self):
         track = TrackFactory.build(disc_number=2, track_number=3, title="Yesterday")
 

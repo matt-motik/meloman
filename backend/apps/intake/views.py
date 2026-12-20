@@ -1,11 +1,12 @@
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, cast, override
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Prefetch, QuerySet
-from django.http import Http404, HttpResponse, HttpResponseRedirect
+from django.http import Http404, HttpResponse, HttpResponseBase, HttpResponseRedirect
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -18,14 +19,24 @@ from drf_spectacular.utils import (
 )
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audio.preview import audio_response, check_sign
 from apps.audit.models import JournalEntry
 from apps.audit.serializers import JournalEntrySerializer
 from apps.core.models import ServiceSettings
-from apps.core.openapi import MESSAGE, field_errors, forbidden
+from apps.core.openapi import (
+    BAD_LINK,
+    MESSAGE,
+    NOT_PLAYABLE,
+    SIGN,
+    audio_delivery,
+    field_errors,
+    forbidden,
+)
 from apps.core.pagination import PageNumberPagination
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake import workflow
@@ -33,7 +44,13 @@ from apps.intake.covers import preview_jpeg
 from apps.intake.filters import CandidateFilter
 from apps.intake.incoming import AUDIO_EXTENSIONS
 from apps.intake.issues import ISSUE_DESCRIPTIONS
-from apps.intake.models import Candidate, CandidateTrack, CoverSource
+from apps.intake.models import (
+    CLOSED_STATUSES,
+    Candidate,
+    CandidateStatus,
+    CandidateTrack,
+    CoverSource,
+)
 from apps.intake.releases import choose_release, search_title
 from apps.intake.selection import save_selection
 from apps.intake.serializers import (
@@ -702,6 +719,58 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         if image is None:
             raise Http404
         return HttpResponse(image, content_type="image/jpeg")
+
+    @extend_schema(
+        summary="Прослушать трек кандидата",
+        description=(
+            "Файл трека из Входящих для тега `<audio>`. Токен не нужен: ссылку берут из "
+            "`audio_url` трека в карточке кандидата. Она действует 2 часа и открывает один "
+            "трек тому, кто получил карточку. Если пользователя заблокировали или он потерял "
+            "право смотреть Входящие, ссылка перестаёт работать — 403.\n\n"
+            + audio_delivery("/protected-music/incoming/Artist%20-%20Album/01.flac")
+            + "\n\nТрек из образа с CUE отдаётся всем файлом образа: где трек начинается и "
+            "кончается, говорят `cue_start_ms` и `cue_end_ms` в карточке. Пока кандидат "
+            "добавляется в коллекцию или уже закрыт, файлов во Входящих нет — 404."
+        ),
+        parameters=[
+            SIGN,
+            OpenApiParameter(
+                "track_id",
+                OpenApiTypes.INT,
+                OpenApiParameter.PATH,
+                description="ID трека из `tracks` карточки.",
+            ),
+        ],
+        responses={
+            (200, "audio/*"): OpenApiResponse(OpenApiTypes.BINARY, description="Файл трека."),
+            403: BAD_LINK,
+            404: OpenApiResponse(
+                description=(
+                    "Кандидата или трека нет, кандидат добавляется или закрыт, "
+                    "либо файл пропал с диска."
+                )
+            ),
+            415: NOT_PLAYABLE,
+        },
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"tracks/(?P<track_id>[0-9]+)/audio",
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
+    def track_audio(self, request: Request, pk: str, track_id: str) -> HttpResponseBase:
+        """Отдаёт файл трека кандидата, если подпись в ссылке верна."""
+        check_sign(request, "candidate", track_id, "intake.view_candidatetrack")
+        candidate = self.get_object()
+        if candidate.status in (CandidateStatus.ADDING, *CLOSED_STATUSES):
+            raise Http404
+        track = candidate.tracks.filter(pk=track_id).first()
+        if track is None:
+            raise Http404
+        file = Path(ServiceSettings.load().incoming_path) / track.path
+        return audio_response(file, track.format)
 
     def _transition(
         self, transition: Callable[[User], Candidate], candidate: Candidate

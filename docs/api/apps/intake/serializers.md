@@ -452,6 +452,22 @@
 
 ---
 
+<div id="candidatetrackserializer-get_audio_url"></div>
+
+## CandidateTrackSerializer.get_audio_url
+
+**Тип:** method
+
+**Кратко:** Ссылка на прослушивание; без запроса в контексте её не построить.
+
+### Полная документация
+
+```text
+Ссылка на прослушивание; без запроса в контексте её не построить.
+```
+
+---
+
 <div id="releasevariantserializer"></div>
 
 ## ReleaseVariantSerializer

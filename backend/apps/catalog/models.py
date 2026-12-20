@@ -56,6 +56,16 @@ LOSSLESS_FORMATS = frozenset(
         AudioFormat.WAVPACK,
     }
 )
+# Что играют все браузеры, и Content-Type для них. ALAC и AIFF играет только Safari,
+# а APE, WavPack и DSD — никто. AAC у нас лежит только в `.m4a`, то есть в контейнере MP4.
+PLAYABLE_TYPES: dict[str, str] = {
+    AudioFormat.FLAC: "audio/flac",
+    AudioFormat.WAV: "audio/wav",
+    AudioFormat.MP3: "audio/mpeg",
+    AudioFormat.AAC: "audio/mp4",
+    AudioFormat.VORBIS: "audio/ogg",
+    AudioFormat.OPUS: "audio/ogg",
+}
 
 
 def quality_label(
@@ -93,7 +103,7 @@ class AudioProperties(models.Model):
     class Meta:
         abstract = True
 
-    # Оба свойства должны переживать незаполненную запись: Admin вызывает их
+    # Все свойства должны переживать незаполненную запись: Admin вызывает их
     # и для пустой строки-шаблона «добавить ещё», где полей пока нет.
 
     @property
@@ -113,6 +123,11 @@ class AudioProperties(models.Model):
         if hours:
             return f"{hours}:{minutes:02}:{seconds:02}"
         return f"{minutes}:{seconds:02}"
+
+    @property
+    def playable(self) -> bool:
+        """Играет ли браузер этот формат."""
+        return self.format in PLAYABLE_TYPES
 
 
 class Artist(TimeStampedModel):

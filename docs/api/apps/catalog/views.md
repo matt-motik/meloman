@@ -66,6 +66,22 @@
 
 ---
 
+<div id="trackviewset-audio"></div>
+
+## TrackViewSet.audio
+
+**Тип:** method
+
+**Кратко:** Отдаёт файл трека, если подпись в ссылке верна.
+
+### Полная документация
+
+```text
+Отдаёт файл трека, если подпись в ссылке верна.
+```
+
+---
+
 <div id="artistviewset-destroy"></div>
 
 ## ArtistViewSet.destroy

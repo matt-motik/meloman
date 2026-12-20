@@ -82,6 +82,22 @@
 
 ---
 
+<div id="disctrackserializer-get_audio_url"></div>
+
+## DiscTrackSerializer.get_audio_url
+
+**Тип:** method
+
+**Кратко:** Ссылка на прослушивание; без запроса в контексте её не построить.
+
+### Полная документация
+
+```text
+Ссылка на прослушивание; без запроса в контексте её не построить.
+```
+
+---
+
 <div id="discserializer"></div>
 
 ## DiscSerializer
