@@ -2,6 +2,7 @@ import errno
 import hashlib
 import io
 import logging
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -32,8 +33,9 @@ from apps.intake.models import (
     CandidateStatus,
     CandidateTrack,
     CoverSource,
+    DuplicateDecision,
 )
-from apps.intake.selection import ArtistChoice, Selection, save_selection
+from apps.intake.selection import ArtistChoice, DuplicateChoice, Selection, save_selection
 from apps.intake.workflow import accept, take
 from apps.integrations.musicbrainz import MusicBrainzError, ReleaseDetails
 from apps.users.roles import Role
@@ -42,6 +44,7 @@ from tests.factories import (
     ArtistAliasFactory,
     ArtistFactory,
     CandidateCoverFactory,
+    TrackFactory,
 )
 from tests.images import image_bytes
 from tests.intake.test_analysis import DEMO_CUE, cue, flac, run
@@ -134,11 +137,12 @@ def touch(root, *paths, text="x"):
         file.write_text(text)
 
 
-def adding_candidate(anna, path, artist=None, name=""):
+def adding_candidate(anna, path, artist=None, name="", duplicate=None):
     """Кандидат «добавляется», как у человека: разбор, выбор исполнителя, подтверждение."""
     candidate = run(path)
     take(candidate, anna)
-    save_selection(candidate, anna, Selection(artist=ArtistChoice(artist=artist, name=name)))
+    selection = Selection(artist=ArtistChoice(artist=artist, name=name), duplicate=duplicate)
+    save_selection(candidate, anna, selection)
     return accept(candidate, anna)
 
 
@@ -674,6 +678,380 @@ class TestDiscs:
         ]
 
 
+def old_album(folders, path=HELP, quality="FLAC 16-44"):
+    """Альбом, который уже лежит в коллекции: папка с треком и обложкой и записи в базе."""
+    album = AlbumFactory.create(
+        artist=ArtistFactory.create(name="The Beatles"), title="Help!", path=path, quality=quality
+    )
+    touch(folders.collection, f"{path}/01 - Old.flac", f"{path}/cover.jpg")
+    TrackFactory.create(album=album, track_number=1, title="Old", path=f"{path}/01 - Old.flac")
+    return album
+
+
+def replacing(folders, anna, old):
+    """Кандидат «Help!» с решением «заменить» старый альбом."""
+    put_tracks(folders, "Help!")
+    duplicate = DuplicateChoice(DuplicateDecision.REPLACE, old)
+    return adding_candidate(anna, "Help!", old.artist, duplicate=duplicate)
+
+
+class TestReplace:
+    @pytest.fixture
+    def anna(self, make_user):
+        """Заменять альбомы может только тот, у кого есть право «Удаление»."""
+        return make_user(Role.INTAKE, Role.DELETION, username="anna")
+
+    def test_old_album_goes_to_trash_and_new_takes_its_place(self, folders, anna, mocker):
+        old = old_album(folders)
+        candidate = replacing(folders, anna, old)
+        rescan = mocker.patch.object(adding, "request_lms_rescan")
+
+        adding.add_candidate(candidate.pk)
+
+        assert_added(candidate)
+        assert tree(folders.collection) == [
+            f"{HELP}/01 - Help!.flac",
+            f"{HELP}/02 - The Night Before.flac",
+        ]
+        assert tree(folders.trash) == [
+            f"collection/{HELP}/01 - Old.flac",
+            f"collection/{HELP}/cover.jpg",
+        ]
+        old.refresh_from_db()
+        assert old.deleted_at is not None
+        assert (old.deleted_by, old.trash_path) == (anna, f"collection/{HELP}")
+        # Треки остаются при старом альбоме: его можно будет вернуть из корзины.
+        assert list(old.tracks.values_list("path", flat=True)) == [f"{HELP}/01 - Old.flac"]
+        new = Album.objects.active().get()
+        assert new.pk != old.pk
+        assert (new.path, new.disc_total, new.tracks.count()) == (HELP, 1, 2)
+        assert candidate.album == new
+        (trashed,) = entries(JournalAction.TRASH)
+        assert trashed.object_id == old.pk
+        assert trashed.message == f"Альбом заменён и перенесён в корзину: «collection/{HELP}»."
+        assert trashed.details == {
+            "path": HELP,
+            "trash_path": f"collection/{HELP}",
+            "candidate": candidate.pk,
+        }
+        (created,) = entries(JournalAction.CREATE)
+        assert (created.object_id, created.details["duplicate_decision"]) == (new.pk, "replace")
+        rescan.assert_called_once_with()
+        assert list(folders.backup.iterdir()) == []
+        assert list(folders.incoming.iterdir()) == []
+
+    def test_new_album_may_lie_elsewhere(self, folders, anna):
+        other = "The Beatles/1965 - Help! [FLAC 24-96]"
+        old = old_album(folders, other, quality="FLAC 24-96")
+        candidate = replacing(folders, anna, old)
+
+        adding.add_candidate(candidate.pk)
+
+        assert_added(candidate)
+        # От старого издания не осталось даже пустой папки.
+        assert tree(folders.collection) == [
+            f"{HELP}/01 - Help!.flac",
+            f"{HELP}/02 - The Night Before.flac",
+        ]
+        assert [p.name for p in (folders.collection / "The Beatles").iterdir()] == [
+            "1965 - Help! [FLAC 16-44]"
+        ]
+        assert tree(folders.trash) == [
+            f"collection/{other}/01 - Old.flac",
+            f"collection/{other}/cover.jpg",
+        ]
+        old.refresh_from_db()
+        assert old.trash_path == f"collection/{other}"
+        assert Album.objects.active().get().path == HELP
+
+    def test_taken_name_in_trash_gets_a_timestamp(self, folders, anna):
+        old = old_album(folders)
+        touch(folders.trash, f"collection/{HELP}/earlier.flac")
+        candidate = replacing(folders, anna, old)
+
+        adding.add_candidate(candidate.pk)
+
+        assert_added(candidate)
+        old.refresh_from_db()
+        assert re.fullmatch(
+            rf"collection/{re.escape(HELP)} \(\d{{4}}-\d\d-\d\d \d\d-\d\d-\d\d\)",
+            old.trash_path,
+        )
+        assert tree(folders.trash) == sorted(
+            [
+                f"collection/{HELP}/earlier.flac",
+                f"{old.trash_path}/01 - Old.flac",
+                f"{old.trash_path}/cover.jpg",
+            ]
+        )
+
+    def test_old_folder_already_missing(self, folders, anna):
+        old = old_album(folders)
+        shutil.rmtree(folders.collection / "The Beatles")
+        candidate = replacing(folders, anna, old)
+
+        adding.add_candidate(candidate.pk)
+
+        assert_added(candidate)
+        old.refresh_from_db()
+        assert old.deleted_at is not None
+        assert old.trash_path == ""
+        assert tree(folders.trash) == []
+        (trashed,) = entries(JournalAction.TRASH)
+        assert trashed.message == (
+            "Альбом заменён. Его папки в коллекции уже не было, в корзину ничего не попало."
+        )
+        assert Album.objects.active().get().path == HELP
+
+    def test_failure_brings_the_old_album_back(self, folders, anna, mocker):
+        old = old_album(folders)
+        candidate = replacing(folders, anna, old)
+        incoming_before = snapshot(folders.incoming)
+        collection_before = snapshot(folders.collection)
+        mocker.patch.object(adding, "finish_adding", side_effect=IntegrityError("duplicate key"))
+        rescan = mocker.patch.object(adding, "request_lms_rescan")
+
+        adding.add_candidate(candidate.pk)
+
+        assert "Альбом не записался в базу" in failure(candidate)
+        candidate.refresh_from_db()
+        assert candidate.status == CandidateStatus.IN_PROGRESS
+        assert (candidate.finished_by, candidate.album, candidate.backup_path) == (None, None, "")
+        # Старая папка снова на месте, новой в коллекции нет, а корзина пуста.
+        assert snapshot(folders.collection) == collection_before
+        assert list(folders.trash.iterdir()) == []
+        assert snapshot(folders.incoming) == incoming_before
+        assert list(folders.backup.iterdir()) == []
+        old.refresh_from_db()
+        assert (old.deleted_at, old.deleted_by, old.trash_path) == (None, None, "")
+        assert list(Album.objects.all()) == [old]
+        assert not entries(JournalAction.TRASH)
+        rescan.assert_not_called()
+
+    def test_old_folder_that_cannot_come_back_is_reported(self, folders, anna, mocker, real_move):
+        old = old_album(folders)
+        candidate = replacing(folders, anna, old)
+        mocker.patch.object(adding, "finish_adding", side_effect=IntegrityError("duplicate key"))
+
+        def stuck(source, destination):
+            if source.is_relative_to(folders.trash):
+                raise OSError(errno.EBUSY, "Device or resource busy")
+            real_move(source, destination)
+
+        mocker.patch.object(adding, "move", side_effect=stuck)
+
+        adding.add_candidate(candidate.pk)
+
+        in_trash = folders.trash / "collection" / HELP
+        assert failure(candidate).endswith(
+            f"Старые файлы альбома не вернулись на место — проверьте «{in_trash}» "
+            "и верните их вручную."
+        )
+        assert (in_trash / "01 - Old.flac").exists()
+        assert tree(folders.collection) == []
+
+
+class TestExtend:
+    @pytest.fixture
+    def old(self, folders):
+        """Альбом из одного диска: треки лежат прямо в папке альбома, рядом — обложка и лог."""
+        album = AlbumFactory.create(
+            artist=ArtistFactory.create(name="The Beatles"),
+            title="Help!",
+            path=HELP,
+            quality="FLAC 16-44",
+            disc_total=1,
+            has_cover=True,
+        )
+        for number, title in enumerate(("One", "Two"), 1):
+            path = f"{HELP}/{number:02} - {title}.flac"
+            flac(
+                folders.collection,
+                path,
+                TITLE=title,
+                TRACKNUMBER=str(number),
+                DISCNUMBER="1",
+                DISCTOTAL="1",
+            )
+            TrackFactory.create(album=album, track_number=number, title=title, path=path)
+        touch(folders.collection, f"{HELP}/cover.jpg", f"{HELP}/rip.log")
+        return album
+
+    def extending(self, anna, album, path):
+        duplicate = DuplicateChoice(DuplicateDecision.EXTEND, album)
+        return adding_candidate(anna, path, album.artist, duplicate=duplicate)
+
+    def test_new_disc_comes_and_old_tracks_move_into_cd1(self, folders, anna, old, mocker):
+        service = ServiceSettings.load()
+        service.embed_cover = True
+        service.save()
+        put_tracks(
+            folders, "Help! CD2", titles=("Three",), picture=image_bytes(300, 300), DISCNUMBER="2"
+        )
+        touch(folders.incoming, "Help! CD2/rip.log", "Help! CD2/Scans/back.jpg")
+        old_files = {
+            name: (folders.collection / HELP / name).read_bytes()
+            for name in ("01 - One.flac", "02 - Two.flac")
+        }
+        candidate = self.extending(anna, old, "Help! CD2")
+        rescan = mocker.patch.object(adding, "request_lms_rescan")
+
+        adding.add_candidate(candidate.pk)
+
+        assert_added(candidate)
+        assert tree(folders.collection) == [
+            f"{HELP}/CD1/01 - One.flac",
+            f"{HELP}/CD1/02 - Two.flac",
+            f"{HELP}/CD2/01 - Three.flac",
+            f"{HELP}/CD2/Scans/back.jpg",
+            f"{HELP}/CD2/rip.log",
+            f"{HELP}/cover.jpg",
+            f"{HELP}/rip.log",
+        ]
+        # Старые треки переехали как есть: их теги не переписывались.
+        for name, data in old_files.items():
+            assert (folders.collection / HELP / "CD1" / name).read_bytes() == data
+        first = read_audio(folders.collection / HELP / "CD1/01 - One.flac")
+        assert (first.tags["discnumber"], first.tags["disctotal"]) == (["1"], ["1"])
+        new = read_audio(folders.collection / HELP / "CD2/01 - Three.flac")
+        assert (new.tags["discnumber"], new.tags["disctotal"], new.tags["tracktotal"]) == (
+            ["2"],
+            ["2"],
+            ["1"],
+        )
+        # Обложка альбома не тронута, а в новом треке её нет, хоть у кандидата она была.
+        assert (folders.collection / HELP / "cover.jpg").read_text() == "x"
+        assert not new.has_picture
+
+        old.refresh_from_db()
+        assert (old.disc_total, old.path, old.has_cover, old.cover_embedded) == (
+            2,
+            HELP,
+            True,
+            False,
+        )
+        assert list(
+            old.tracks.order_by("disc_number", "track_number").values_list("disc_number", "path")
+        ) == [
+            (1, f"{HELP}/CD1/01 - One.flac"),
+            (1, f"{HELP}/CD1/02 - Two.flac"),
+            (2, f"{HELP}/CD2/01 - Three.flac"),
+        ]
+        added = old.tracks.get(disc_number=2)
+        assert [(link.artist, link.position) for link in added.artist_links.all()] == [
+            (old.artist, 0)
+        ]
+        assert Album.objects.count() == 1
+        assert candidate.album == old
+        (entry,) = entries(JournalAction.UPDATE)
+        assert (entry.object_id, entry.message) == (old.pk, "Альбом дополнен диском 2.")
+        assert entry.details == {
+            "path": HELP,
+            "discs": [2],
+            "disc_total": 2,
+            "moved_tracks": 2,
+            "backup": f"{timezone.localdate():%Y-%m-%d}/{candidate.pk}",
+            "candidate": candidate.pk,
+        }
+        assert not entries(JournalAction.CREATE)
+        rescan.assert_called_once_with()
+        assert list(folders.backup.iterdir()) == []
+        assert list(folders.incoming.iterdir()) == []
+
+    def test_discs_already_in_subfolders_stay_where_they_are(self, folders, anna):
+        album = AlbumFactory.create(
+            artist=ArtistFactory.create(name="The Beatles"),
+            title="Help!",
+            path=HELP,
+            quality="FLAC 16-44",
+            disc_total=2,
+        )
+        for disc in (1, 2):
+            path = f"{HELP}/CD{disc}/01 - Old.flac"
+            flac(folders.collection, path, TITLE="Old", TRACKNUMBER="1", DISCNUMBER=str(disc))
+            TrackFactory.create(album=album, disc_number=disc, track_number=1, path=path)
+        touch(folders.collection, f"{HELP}/CD1/cd1.log")
+        put_tracks(folders, "Help! CD3", titles=("Three",), DISCNUMBER="3")
+        candidate = self.extending(anna, album, "Help! CD3")
+        before = snapshot(folders.collection)
+
+        adding.add_candidate(candidate.pk)
+
+        assert_added(candidate)
+        assert tree(folders.collection) == [
+            f"{HELP}/CD1/01 - Old.flac",
+            f"{HELP}/CD1/cd1.log",
+            f"{HELP}/CD2/01 - Old.flac",
+            f"{HELP}/CD3/01 - Three.flac",
+        ]
+        assert before.items() <= snapshot(folders.collection).items()
+        assert sorted(album.tracks.values_list("path", flat=True)) == [
+            f"{HELP}/CD1/01 - Old.flac",
+            f"{HELP}/CD2/01 - Old.flac",
+            f"{HELP}/CD3/01 - Three.flac",
+        ]
+        album.refresh_from_db()
+        assert album.disc_total == 3
+        tags = read_audio(folders.collection / HELP / "CD3/01 - Three.flac").tags
+        assert (tags["discnumber"], tags["disctotal"]) == (["3"], ["3"])
+        (entry,) = entries(JournalAction.UPDATE)
+        assert (entry.message, entry.details["moved_tracks"]) == ("Альбом дополнен диском 3.", 0)
+
+    def test_several_discs_and_files_outside_disc_folders(self, folders, anna, old):
+        put_tracks(folders, "Box/CD2", titles=("Two",))
+        put_tracks(folders, "Box/CD3", titles=("Three",))
+        touch(folders.incoming, "Box/Scans/front.jpg", "Box/notes.txt", "Box/CD3/cd3.log")
+        candidate = self.extending(anna, old, "Box")
+
+        adding.add_candidate(candidate.pk)
+
+        assert_added(candidate)
+        # Всё, что принёс кандидат, лежит в папках его дисков; лишнее — у первого из них.
+        assert tree(folders.collection) == [
+            f"{HELP}/CD1/01 - One.flac",
+            f"{HELP}/CD1/02 - Two.flac",
+            f"{HELP}/CD2/01 - Two.flac",
+            f"{HELP}/CD2/Scans/front.jpg",
+            f"{HELP}/CD2/notes.txt",
+            f"{HELP}/CD3/01 - Three.flac",
+            f"{HELP}/CD3/cd3.log",
+            f"{HELP}/cover.jpg",
+            f"{HELP}/rip.log",
+        ]
+        old.refresh_from_db()
+        assert old.disc_total == 3
+        (entry,) = entries(JournalAction.UPDATE)
+        assert entry.message == "Альбом дополнен дисками 2, 3."
+
+    def test_failure_puts_everything_back(self, folders, anna, old, mocker):
+        put_tracks(folders, "Help! CD2", titles=("Three",), DISCNUMBER="2")
+        candidate = self.extending(anna, old, "Help! CD2")
+        incoming_before = snapshot(folders.incoming)
+        collection_before = snapshot(folders.collection)
+        mocker.patch.object(adding, "finish_adding", side_effect=IntegrityError("duplicate key"))
+        rescan = mocker.patch.object(adding, "request_lms_rescan")
+
+        adding.add_candidate(candidate.pk)
+
+        assert "Альбом не записался в базу" in failure(candidate)
+        candidate.refresh_from_db()
+        assert candidate.status == CandidateStatus.IN_PROGRESS
+        assert (candidate.finished_by, candidate.album, candidate.backup_path) == (None, None, "")
+        # Нового диска нет, старые треки в корне, пустой CD1 убран.
+        assert snapshot(folders.collection) == collection_before
+        assert snapshot(folders.incoming) == incoming_before
+        assert list(folders.backup.iterdir()) == []
+        old.refresh_from_db()
+        assert old.disc_total == 1
+        assert sorted(old.tracks.values_list("path", flat=True)) == [
+            f"{HELP}/01 - One.flac",
+            f"{HELP}/02 - Two.flac",
+        ]
+        assert Track.objects.count() == 2
+        assert not entries(JournalAction.UPDATE)
+        rescan.assert_not_called()
+
+
 class TestLooseTracks:
     def test_only_the_tracks_leave_incoming(self, folders, anna):
         put_tracks(folders, "")
@@ -1046,21 +1424,19 @@ class TestRollback:
         assert_rolled_back(folders, candidate, before, "У трека нет номера")
 
     @pytest.mark.parametrize("decision", ["replace", "extend"])
-    def test_replace_and_extend_are_not_done_yet(self, folders, files_album, decision):
+    @pytest.mark.parametrize("album_gone", ["in trash", "purged"])
+    def test_album_of_the_decision_is_gone(self, folders, files_album, decision, album_gone):
         candidate, before = files_album
+        album = None
+        if album_gone == "in trash":
+            album = AlbumFactory.create(path="Elsewhere", deleted_at=timezone.now())
         Candidate.objects.filter(pk=candidate.pk).update(
-            duplicate_decision=decision, duplicate_album=AlbumFactory.create(path="Elsewhere")
+            duplicate_decision=decision, duplicate_album=album
         )
 
         adding.add_candidate(candidate.pk)
 
-        assert_rolled_back(
-            folders,
-            candidate,
-            before,
-            "Решения «заменить» и «дополнить» пока не выполняются — "
-            "выберите «положить рядом» или верните позже.",
-        )
+        assert_rolled_back(folders, candidate, before, "Альбома, к которому относится решение")
 
     def test_unexpected_error(self, folders, files_album, mocker, caplog):
         candidate, before = files_album

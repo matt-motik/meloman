@@ -19,6 +19,11 @@
 подтвердил. Если воркер погиб посреди работы, задачу запускают заново: путь бэкапа
 записан в кандидате раньше, чем что-то переехало, и по нему работа либо дойдёт до
 конца, либо откатится.
+
+«Заменить» и «дополнить» идут тем же порядком. Заменяемый альбом перед четвёртым шагом
+уходит в корзину, и запись о нём помечается удалённой в той же транзакции, что и новый
+альбом. У дополняемого старые треки из корня папки переезжают в подпапки дисков, а новые
+диски встают рядом. Откат возвращает старые файлы на места.
 """
 
 import logging
@@ -62,6 +67,7 @@ from apps.intake.incoming import (
 from apps.intake.models import Candidate, CandidateCover, CandidateStatus, DuplicateDecision
 from apps.intake.tagging import track_tags
 from apps.intake.target import Target, candidate_target
+from apps.intake.trash import move_album_to_trash
 from apps.intake.workflow import TransitionError, fail_adding, finish_adding
 from apps.integrations.musicbrainz import MusicBrainzError, get_release
 
@@ -88,11 +94,6 @@ _SKIPPED_EXTENSIONS = _AUDIO | {
 # Треки лежат прямо в Incoming — туда же кто-нибудь мог положить и посторонние файлы,
 # поэтому из корня уезжают только треки и CUE образов.
 _LOOSE_EXTENSIONS = _AUDIO | {".cue", ".cue~"}
-
-_NOT_SUPPORTED_YET = (
-    "Решения «заменить» и «дополнить» пока не выполняются — "
-    "выберите «положить рядом» или верните позже."
-)
 
 
 class AddingError(Exception):
@@ -121,11 +122,16 @@ class _Job:
         incoming: Папка Incoming.
         collection: Папка коллекции.
         backup_root: Папка бэкапов.
+        trash_root: Папка корзины.
         embed_cover: Записывать обложку в теги каждого трека.
         backup: Папка бэкапа этого кандидата, если она есть: прошлый запуск мог
             оборваться, и тогда исходные файлы лежат уже там.
-        destination: Куда встаёт папка альбома в коллекции.
-        placed: Папка уже встала на место.
+        destination: Папка альбома в коллекции, куда встаёт новое.
+        placed: Что уже встало в коллекцию из сборки: папка альбома или, при дополнении,
+            новые диски.
+        trashed: Заменяемый альбом ушёл в корзину: где его папка была и где лежит теперь.
+        relocated: Старые треки дополняемого альбома, уехавшие в подпапки дисков:
+            прежний путь и новый, оба от коллекции.
         units: Что переехало в бэкап: папки альбома или отдельные треки, пути от Incoming.
     """
 
@@ -133,15 +139,25 @@ class _Job:
     incoming: Path
     collection: Path
     backup_root: Path
+    trash_root: Path
     embed_cover: bool
     backup: Path | None = None
     destination: Path | None = None
-    placed: bool = False
+    placed: list[Path] = field(default_factory=list)
+    trashed: tuple[Path, Path] | None = None
+    relocated: dict[str, str] = field(default_factory=dict)
     units: list[str] = field(default_factory=list)
 
     @property
     def staging(self) -> Path:
         return self.collection / STAGING_FOLDER / str(self.candidate.pk)
+
+    @property
+    def trash_path(self) -> str:
+        """Где лежит заменённый альбом, от корзины; пусто, если его папки не было."""
+        if self.trashed is None:
+            return ""
+        return self.trashed[1].relative_to(self.trash_root).as_posix()
 
 
 @dataclass(frozen=True)
@@ -153,12 +169,18 @@ class _Plan:
         target: Раскладка в коллекции.
         album_folder: Папка альбома относительно коллекции.
         numbers: Номер каждого трека на диске по ID трека кандидата.
+        disc_total: Сколько дисков будет в альбоме; при дополнении — с новыми.
+        replaced: Альбом, который заменяется и уходит в корзину.
+        extended: Альбом, к которому добавляются диски.
     """
 
     chosen: ChosenAlbum
     target: Target
     album_folder: PurePosixPath
     numbers: dict[int, int]
+    disc_total: int
+    replaced: Album | None
+    extended: Album | None
 
 
 @dataclass
@@ -197,6 +219,7 @@ def add_candidate(candidate_id: int) -> None:
         Path(service.incoming_path),
         Path(service.collection_path),
         Path(service.backup_path),
+        Path(service.trash_path),
         service.embed_cover,
     )
     if candidate.backup_path:
@@ -234,16 +257,25 @@ def _execute(job: _Job) -> Path:
     built = _build(job, root, album, plan)
     # Сеть в транзакции не держим, а до переименования узнаём всё, что может не получиться.
     musicbrainz_id = _musicbrainz_artist_id(candidate)
-    _place(job, plan.album_folder)
+    _place(job, plan)
     _register(job, plan, built, musicbrainz_id)
     return root
 
 
 def _plan(candidate: Candidate) -> _Plan:
     """Проверяет выбор и раскладку заново: с подтверждения могло пройти время."""
-    # Замена и дополнение требуют ещё и обращения со старыми файлами — этого здесь нет.
-    if candidate.duplicate_decision in (DuplicateDecision.REPLACE, DuplicateDecision.EXTEND):
-        raise AddingError(_NOT_SUPPORTED_YET)
+    decision, duplicate = candidate.duplicate_decision, candidate.duplicate_album
+    # Пока кандидат ждал, альбом могли убрать — например, заменить другим кандидатом:
+    # тогда на его месте лежит уже чужое.
+    if decision in (DuplicateDecision.REPLACE, DuplicateDecision.EXTEND) and (
+        duplicate is None or duplicate.deleted_at is not None
+    ):
+        raise AddingError(
+            "Альбома, к которому относится решение, в коллекции больше нет — "
+            "выберите решение заново."
+        )
+    replaced = duplicate if decision == DuplicateDecision.REPLACE else None
+    extended = duplicate if decision == DuplicateDecision.EXTEND else None
     chosen = chosen_album(candidate)
     target = candidate_target(candidate, chosen)
     problem = target.image_problem or " ".join(target.problems)
@@ -252,7 +284,10 @@ def _plan(candidate: Candidate) -> _Plan:
     numbers = {t.id: t.track_number for t in chosen.tracks if t.track_number}
     if len(numbers) != len(chosen.tracks):
         raise AddingError("У трека нет номера — выберите его и подтвердите снова.")
-    return _Plan(chosen, target, target.album_folder, numbers)
+    discs = {track.disc_number for track in chosen.tracks}
+    if extended is not None:
+        discs.update(extended.tracks.values_list("disc_number", flat=True))
+    return _Plan(chosen, target, target.album_folder, numbers, len(discs), replaced, extended)
 
 
 def _find_sources(job: _Job) -> tuple[Path, AlbumFolder]:
@@ -334,7 +369,8 @@ def _build(job: _Job, root: Path, album: AlbumFolder, plan: _Plan) -> _Built:
     """Собирает альбом в `.meloman-tmp`: такой же, каким он ляжет в коллекцию."""
     chosen, target = plan.chosen, plan.target
     # Обложку получаем до копирования: недоступный Cover Art Archive не стоит долгой работы.
-    cover = job.candidate.covers.filter(is_selected=True).first()
+    # Дополнение обложку альбома не трогает.
+    cover = None if plan.extended else job.candidate.covers.filter(is_selected=True).first()
     jpeg = cover_jpeg(cover, root) if cover else None
     picture = embedded_copy(jpeg) if jpeg and job.embed_cover else None
 
@@ -352,7 +388,7 @@ def _build(job: _Job, root: Path, album: AlbumFolder, plan: _Plan) -> _Built:
     for image, image_parts in cuts.items():
         cut_image(image, image_parts)
 
-    tags = track_tags(job.candidate, chosen, picture=picture)
+    tags = track_tags(job.candidate, chosen, disc_total=plan.disc_total, picture=picture)
     audio: dict[int, AudioFile] = {}
     for track in chosen.tracks:
         path = job.staging / target.files[track.id]
@@ -384,6 +420,7 @@ def _copy_other_files(
         # Из корня Incoming переехали одни треки, копировать нечего.
         return
     disc_folders = _disc_folders(album, plan)
+    loose = _loose_folder(plan)
     staged_album = job.staging / plan.album_folder
     for unit in job.units:
         for folder, dirs, names in (root / unit).walk():
@@ -396,7 +433,7 @@ def _copy_other_files(
                     continue
                 source = folder / name
                 relative = PurePosixPath(source.relative_to(root).as_posix())
-                inside = _inside_album(relative, album, disc_folders)
+                inside = _inside_album(relative, album, disc_folders, loose)
                 if _taken_by_cover(inside, relative, cover):
                     continue
                 destination = staged_album / inside
@@ -435,13 +472,28 @@ def _disc_folders(album: AlbumFolder, plan: _Plan) -> dict[str, PurePosixPath]:
     return folders
 
 
+def _loose_folder(plan: _Plan) -> PurePosixPath:
+    """Куда в папке альбома ложатся файлы вне папок дисков.
+
+    Обычно — в саму папку альбома. При дополнении туда нельзя: всё, что принёс кандидат,
+    лежит в папках его дисков, поэтому такие файлы идут к первому новому диску.
+    """
+    if plan.extended is None:
+        return PurePosixPath()
+    first = min(plan.chosen.tracks, key=lambda track: track.disc_number)
+    return plan.target.files[first.id].parent.relative_to(plan.album_folder)
+
+
 def _inside_album(
-    path: PurePosixPath, album: AlbumFolder, disc_folders: dict[str, PurePosixPath]
+    path: PurePosixPath,
+    album: AlbumFolder,
+    disc_folders: dict[str, PurePosixPath],
+    loose: PurePosixPath,
 ) -> PurePosixPath:
     """Путь файла внутри папки альбома в коллекции: от Incoming — к папке альбома."""
     disc = _disc_folder(path, album)
     if disc is None:
-        return path.relative_to(album.path)
+        return loose / path.relative_to(album.path)
     # Если подпапок дисков в раскладке нет, диск сворачивается в папку альбома.
     return disc_folders.get(disc, PurePosixPath()) / path.relative_to(disc)
 
@@ -462,59 +514,158 @@ def _musicbrainz_artist_id(candidate: Candidate) -> str | None:
     return release.artist_id
 
 
-def _place(job: _Job, album_folder: PurePosixPath) -> None:
-    """Ставит готовую папку на место в коллекции одним переименованием."""
-    job.destination = job.collection / album_folder
-    job.destination.parent.mkdir(parents=True, exist_ok=True)
-    move(job.staging / album_folder, job.destination)
-    job.placed = True
+def _place(job: _Job, plan: _Plan) -> None:
+    """Ставит готовое на место в коллекции переименованиями.
+
+    Новый альбом встаёт одним переименованием, а заменяемый перед этим уходит в корзину.
+    При дополнении каждый новый диск встаёт отдельным переименованием, а старые треки
+    из корня папки альбома сначала уезжают в подпапки своих дисков — иначе новые диски
+    лежали бы рядом с ними вперемешку.
+    """
+    job.destination = job.collection / plan.album_folder
+    staged = job.staging / plan.album_folder
+    if plan.replaced is not None:
+        _trash_old_album(job, plan.replaced)
+    if plan.extended is None:
+        job.destination.parent.mkdir(parents=True, exist_ok=True)
+        pairs = [(staged, job.destination)]
+    else:
+        _move_old_tracks_to_discs(job, plan.extended)
+        pairs = [(entry, job.destination / entry.name) for entry in sorted(staged.iterdir())]
+    for source, destination in pairs:
+        move(source, destination)
+        job.placed.append(destination)
+
+
+def _trash_old_album(job: _Job, album: Album) -> None:
+    """Уносит папку заменяемого альбома в корзину; если её уже нет, переносить нечего."""
+    in_trash = move_album_to_trash(album)
+    if in_trash is not None:
+        job.trashed = (job.collection / album.path, job.trash_root / in_trash)
+
+
+def _move_old_tracks_to_discs(job: _Job, album: Album) -> None:
+    """Переносит треки, лежащие прямо в папке альбома, в подпапки их дисков.
+
+    Прочие файлы старого альбома — обложка, сканы, логи — остаются где были.
+    """
+    folder = PurePosixPath(album.path)
+    for track in album.tracks.all():
+        old = PurePosixPath(track.path)
+        if old.parent != folder:
+            continue
+        new = folder / f"CD{track.disc_number}" / old.name
+        (job.collection / new).parent.mkdir(exist_ok=True)
+        move(job.collection / old, job.collection / new)
+        job.relocated[str(old)] = str(new)
 
 
 def _register(job: _Job, plan: _Plan, built: _Built, musicbrainz_id: str | None) -> None:
-    """Записывает исполнителя, альбом и треки в базу и закрывает кандидата — одной транзакцией."""
+    """Записывает альбом и треки в базу и закрывает кандидата — одной транзакцией."""
+    with transaction.atomic():
+        if plan.extended is not None:
+            album = _extend_album(job, plan.extended, plan)
+        else:
+            if plan.replaced is not None:
+                _mark_trashed(job, plan.replaced)
+            album = _create_album(job, plan, built, musicbrainz_id)
+        _tracks(album, album.artist, plan, built)
+        finish_adding(job.candidate, album)
+
+
+def _mark_trashed(job: _Job, album: Album) -> None:
+    """Помечает старый альбом удалённым.
+
+    Делается до записи нового: у двух активных альбомов не может совпадать
+    ни папка, ни издание.
+    """
+    candidate = job.candidate
+    album.deleted_at = timezone.now()
+    album.deleted_by = candidate.finished_by
+    album.trash_path = job.trash_path
+    album.save(update_fields=["deleted_at", "deleted_by", "trash_path", "updated_at"])
+    if album.trash_path:
+        message = f"Альбом заменён и перенесён в корзину: «{album.trash_path}»."
+    else:
+        message = "Альбом заменён. Его папки в коллекции уже не было, в корзину ничего не попало."
+    record(
+        JournalAction.TRASH,
+        target=album,
+        message=message,
+        details={"path": album.path, "trash_path": album.trash_path, "candidate": candidate.pk},
+    )
+
+
+def _create_album(job: _Job, plan: _Plan, built: _Built, musicbrainz_id: str | None) -> Album:
+    """Записывает исполнителя и новый альбом."""
     candidate, chosen = job.candidate, plan.chosen
     path = str(plan.album_folder)
-    with transaction.atomic():
-        artist, reused = _artist(candidate, musicbrainz_id)
-        _alias(candidate, artist)
-        quality = album_quality(list(built.audio.values()))
-        album = Album.objects.create(
-            artist=artist,
-            title=chosen.album,
-            year=chosen.year,
-            genre=chosen.genre,
-            edition=chosen.edition,
-            release_year=chosen.release_year,
-            country=chosen.country,
-            label=chosen.label,
-            catalog_number=chosen.catalog_number,
-            quality=quality.label if quality else "",
-            disc_total=len({track.disc_number for track in chosen.tracks}),
-            musicbrainz_release_id=candidate.musicbrainz_release_id,
-            path=path,
-            has_cover=bool(built.cover),
-            cover_embedded=built.cover_embedded,
-            added_by=candidate.finished_by,
-        )
-        _tracks(album, artist, plan, built)
-        finish_adding(candidate, album)
-        message = f"Альбом добавлен в коллекцию: «{path}»."
-        if reused:
-            message += f" Исполнитель «{artist}» уже появился в словаре — альбом записан ему."
-        record(
-            JournalAction.CREATE,
-            target=album,
-            message=message,
-            details={
-                "path": path,
-                "backup": candidate.backup_path,
-                "image_cut": built.image_cut,
-                "cover": built.cover,
-                "cover_embedded": built.cover_embedded,
-                "duplicate_decision": candidate.duplicate_decision,
-                "candidate": candidate.pk,
-            },
-        )
+    artist, reused = _artist(candidate, musicbrainz_id)
+    _alias(candidate, artist)
+    quality = album_quality(list(built.audio.values()))
+    album = Album.objects.create(
+        artist=artist,
+        title=chosen.album,
+        year=chosen.year,
+        genre=chosen.genre,
+        edition=chosen.edition,
+        release_year=chosen.release_year,
+        country=chosen.country,
+        label=chosen.label,
+        catalog_number=chosen.catalog_number,
+        quality=quality.label if quality else "",
+        disc_total=plan.disc_total,
+        musicbrainz_release_id=candidate.musicbrainz_release_id,
+        path=path,
+        has_cover=bool(built.cover),
+        cover_embedded=built.cover_embedded,
+        added_by=candidate.finished_by,
+    )
+    message = f"Альбом добавлен в коллекцию: «{path}»."
+    if reused:
+        message += f" Исполнитель «{artist}» уже появился в словаре — альбом записан ему."
+    record(
+        JournalAction.CREATE,
+        target=album,
+        message=message,
+        details={
+            "path": path,
+            "backup": candidate.backup_path,
+            "image_cut": built.image_cut,
+            "cover": built.cover,
+            "cover_embedded": built.cover_embedded,
+            "duplicate_decision": candidate.duplicate_decision,
+            "candidate": candidate.pk,
+        },
+    )
+    return album
+
+
+def _extend_album(job: _Job, album: Album, plan: _Plan) -> Album:
+    """Дополняет альбом: число дисков и пути треков, переехавших в подпапки дисков."""
+    candidate = job.candidate
+    album.disc_total = plan.disc_total
+    album.save(update_fields=["disc_total", "updated_at"])
+    moved = list(album.tracks.filter(path__in=job.relocated.keys()))
+    for track in moved:
+        track.path = job.relocated[track.path]
+    Track.objects.bulk_update(moved, ["path"])
+    discs = sorted({track.disc_number for track in plan.chosen.tracks})
+    word = "диском" if len(discs) == 1 else "дисками"
+    record(
+        JournalAction.UPDATE,
+        target=album,
+        message=f"Альбом дополнен {word} {', '.join(str(disc) for disc in discs)}.",
+        details={
+            "path": album.path,
+            "discs": discs,
+            "disc_total": plan.disc_total,
+            "moved_tracks": len(moved),
+            "backup": candidate.backup_path,
+            "candidate": candidate.pk,
+        },
+    )
+    return album
 
 
 def _artist(candidate: Candidate, musicbrainz_id: str | None) -> tuple[Artist, bool]:
@@ -692,8 +843,17 @@ def _roll_back(job: _Job, reason: str) -> None:
         _discard_build(job)
     except Exception:
         logger.exception("Не удалось убрать недоделанный альбом кандидата %s", candidate.pk)
-        left = job.destination if job.placed else job.staging
+        left = next((path for path in job.placed if path.exists()), job.staging)
         notes.append(f"Недоделанные файлы не удалось убрать — удалите папку «{left}» вручную.")
+    try:
+        _restore_old(job)
+    except Exception:
+        logger.exception("Не удалось вернуть старые файлы альбома, кандидат %s", candidate.pk)
+        where = job.trashed[1] if job.trashed else job.destination
+        notes.append(
+            f"Старые файлы альбома не вернулись на место — проверьте «{where}» "
+            "и верните их вручную."
+        )
     try:
         _return_sources(job)
     except Exception:
@@ -708,13 +868,13 @@ def _roll_back(job: _Job, reason: str) -> None:
 
 
 def _discard_build(job: _Job) -> None:
-    """Убирает недоделанное: готовую папку из коллекции и сборку."""
-    if job.placed and job.destination is not None:
+    """Убирает недоделанное: готовое из коллекции и сборку."""
+    for placed in job.placed:
         # Сначала переименованием за пределы коллекции: медиасервер не увидит папку
         # наполовину удалённой.
-        outside = job.staging / job.destination.relative_to(job.collection)
+        outside = job.staging / placed.relative_to(job.collection)
         outside.parent.mkdir(parents=True, exist_ok=True)
-        move(job.destination, outside)
+        move(placed, outside)
     with suppress(FileNotFoundError):
         shutil.rmtree(job.staging)
     with suppress(OSError):
@@ -722,6 +882,21 @@ def _discard_build(job: _Job) -> None:
     if job.destination is not None:
         # Папка исполнителя могла появиться ради этого альбома.
         _tidy(job.destination, job.collection)
+
+
+def _restore_old(job: _Job) -> None:
+    """Возвращает старые файлы альбома: папку из корзины, треки из подпапок дисков."""
+    if job.trashed is not None:
+        original, in_trash = job.trashed
+        original.parent.mkdir(parents=True, exist_ok=True)
+        move(in_trash, original)
+        job.trashed = None
+        _tidy(in_trash, job.trash_root)
+    for old, new in job.relocated.items():
+        move(job.collection / new, job.collection / old)
+        # Подпапку диска создали ради этого переноса.
+        with suppress(OSError):
+            (job.collection / new).parent.rmdir()
 
 
 def _return_sources(job: _Job) -> None:

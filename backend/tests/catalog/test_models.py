@@ -111,6 +111,20 @@ class TestAlbum:
         assert Album.objects.active().count() == 1
         assert Album.objects.trashed().count() == 1
 
+    def test_same_path_rejected_while_both_albums_are_active(self):
+        album = AlbumFactory.create(path="The Beatles/Help!")
+
+        assert_integrity_error(
+            lambda: AlbumFactory.create(path=album.path, title="Rubber Soul", artist=album.artist)
+        )
+
+    def test_same_path_allowed_when_old_album_in_trash(self):
+        old = AlbumFactory.create(path="The Beatles/Help!", deleted_at=timezone.now())
+        new = AlbumFactory.create(path=old.path)
+
+        assert list(Album.objects.active()) == [new]
+        assert list(Album.objects.trashed()) == [old]
+
     def test_year_out_of_range_rejected_by_database(self):
         assert_integrity_error(lambda: AlbumFactory.create(year=3000))
 
@@ -148,6 +162,14 @@ class TestTrack:
         TrackFactory.create(album=track.album, disc_number=2, track_number=1)
 
         assert track.album.tracks.count() == 2
+
+    def test_same_path_allowed(self):
+        # Трек альбома из корзины хранит прежний путь, а на нём лежит новый альбом.
+        track = TrackFactory.create(path="The Beatles/Help!/01.flac")
+        other = TrackFactory.create(path=track.path)
+
+        assert Track.objects.filter(path=track.path).count() == 2
+        assert other.album != track.album
 
     def test_disc_zero_rejected(self):
         assert_integrity_error(lambda: TrackFactory.create(disc_number=0))
