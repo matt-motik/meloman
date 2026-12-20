@@ -60,15 +60,55 @@ jobs:
       - name: Тесты
         run: uv run pytest --cov
 
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Зависимости
+        run: npm ci
+
+      # Без --fix: правок в CI быть не должно, нашли ошибку — сборка падает.
+      - name: Линтеры
+        run: |
+          npx oxlint .
+          npx eslint .
+          npx prettier --check src/
+
+      - name: Типы
+        run: npm run type-check
+
+      - name: Тесты
+        run: npx vitest run
+
+      - name: Сборка
+        run: npm run build-only
+
   image:
-    needs: backend
+    needs: [backend, frontend]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        include:
+          - image: meloman
+            context: backend
+          - image: meloman-web
+            context: frontend
     env:
-      # Образ собирается в каждом запуске, чтобы поломка Dockerfile была видна
-      # сразу, а в GHCR уходит только с тегом версии или по кнопке.
+      # Образы собираются в каждом запуске, чтобы поломка Dockerfile была видна
+      # сразу, а в GHCR уходят только с тегом версии или по кнопке.
       PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v7
@@ -86,18 +126,19 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/matt-motik/meloman
+          images: ghcr.io/matt-motik/${{ matrix.image }}
           tags: |
             type=semver,pattern={{version}}
             type=raw,value=latest
 
+      # У каждого образа свой кэш слоёв, иначе они вытесняли бы друг друга.
       - name: Сборка
         uses: docker/build-push-action@v7
         with:
-          context: backend
+          context: ${{ matrix.context }}
           platforms: linux/amd64
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
