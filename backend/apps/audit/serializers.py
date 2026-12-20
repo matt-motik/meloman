@@ -25,8 +25,13 @@ class JournalEntrySerializer(serializers.ModelSerializer[JournalEntry]):
     """Запись журнала."""
 
     user = JournalUserSerializer(allow_null=True, help_text="Пусто — фоновая задача.")
-    action_display = serializers.CharField(source="get_action_display")
-    target = serializers.SerializerMethodField()
+    action_display = serializers.CharField(
+        source="get_action_display",
+        help_text="Название действия по-русски, для показа: «Кандидат принят».",
+    )
+    target = serializers.SerializerMethodField(
+        help_text="Объект действия. Пусто — действие ни к чему не привязано."
+    )
 
     class Meta:
         model = JournalEntry

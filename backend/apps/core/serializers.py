@@ -22,17 +22,19 @@ FOLDER_FIELDS = {
 class FolderStateSerializer(serializers.Serializer[Any]):
     """Есть ли папка на диске и можно ли в неё писать."""
 
-    exists = serializers.BooleanField()
-    writable = serializers.BooleanField()
+    exists = serializers.BooleanField(help_text="Папка есть на диске.")
+    writable = serializers.BooleanField(
+        help_text="В папку можно писать; если её нет на диске — false."
+    )
 
 
 class FoldersSerializer(serializers.Serializer[Any]):
     """Состояние всех четырёх папок."""
 
-    incoming = FolderStateSerializer()
-    collection = FolderStateSerializer()
-    trash = FolderStateSerializer()
-    backup = FolderStateSerializer()
+    incoming = FolderStateSerializer(help_text="Состояние папки Incoming (`incoming_path`).")
+    collection = FolderStateSerializer(help_text="Состояние папки коллекции (`collection_path`).")
+    trash = FolderStateSerializer(help_text="Состояние папки корзины (`trash_path`).")
+    backup = FolderStateSerializer(help_text="Состояние папки бэкапов (`backup_path`).")
 
 
 def folder_state(path: str) -> dict[str, bool]:

@@ -49,6 +49,11 @@ jobs:
       - name: Mypy
         run: uv run mypy .
 
+      # Схема должна быть валидной, а предупреждения drf-spectacular (метод без
+      # схемы ответа, одинаковые имена компонентов) роняют сборку.
+      - name: Схема OpenAPI
+        run: uv run python manage.py spectacular --validate --fail-on-warn > /dev/null
+
       - name: ffmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 

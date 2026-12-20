@@ -53,6 +53,7 @@ from apps.catalog.trash import (
     trash_contents,
 )
 from apps.core.models import ServiceSettings
+from apps.core.openapi import forbidden
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake.covers import COVER_FILE
 from apps.users.models import User
@@ -62,13 +63,13 @@ logger = logging.getLogger(__name__)
 TAG = "Медиатека"
 ARTISTS_TAG = "Исполнители"
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
-NO_VIEW_RIGHT = OpenApiResponse(description="Нет права просматривать медиатеку.")
-NO_EDIT_RIGHT = OpenApiResponse(description="Нет права изменять альбомы и треки.")
-NO_VIEW_ARTISTS = OpenApiResponse(description="Нет права просматривать словарь исполнителей.")
+NO_VIEW_RIGHT = forbidden("Нет права просматривать медиатеку.")
+NO_EDIT_RIGHT = forbidden("Нет права изменять альбомы и треки.")
+NO_VIEW_ARTISTS = forbidden("Нет права просматривать словарь исполнителей.")
 NO_ARTIST = OpenApiResponse(description="Исполнителя нет или он удалён.")
-NO_DELETE_ARTIST_RIGHT = OpenApiResponse(description="Нет права удалять исполнителей.")
-NO_TRASH_RIGHT = OpenApiResponse(description="Нет права переносить альбомы в корзину.")
-NO_RESTORE_RIGHT = OpenApiResponse(description="Нет права восстанавливать альбомы из корзины.")
+NO_DELETE_ARTIST_RIGHT = forbidden("Нет права удалять исполнителей.")
+NO_TRASH_RIGHT = forbidden("Нет права переносить альбомы в корзину.")
+NO_RESTORE_RIGHT = forbidden("Нет права восстанавливать альбомы из корзины.")
 REFUSAL = inline_serializer("TrashRefusal", {"detail": serializers.CharField()})
 PURGE_ERRORS = inline_serializer(
     "TrashPurgeErrors",
@@ -162,7 +163,7 @@ class GenreListView(APIView):
                 examples=[OpenApiExample("Жанры", value=["Blues", "Folk-Rock", "Heavy Metal"])],
             ),
             401: OpenApiResponse(description="Нет access-токена или он просрочен."),
-            403: OpenApiResponse(description="Нет права просматривать медиатеку."),
+            403: NO_VIEW_RIGHT,
         },
     )
     def get(self, request: Request) -> Response:
@@ -552,7 +553,7 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
                 ],
             ),
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права добавлять исполнителей."),
+            403: forbidden("Нет права добавлять исполнителей."),
         },
     ),
     partial_update=extend_schema(
@@ -600,7 +601,7 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
                 ],
             ),
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права изменять исполнителей."),
+            403: forbidden("Нет права изменять исполнителей."),
             404: NO_ARTIST,
         },
     ),
@@ -785,7 +786,7 @@ class ArtistViewSet(
                 ],
             ),
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права объединять исполнителей."),
+            403: forbidden("Нет права объединять исполнителей."),
             404: NO_ARTIST,
         },
     )
@@ -875,7 +876,7 @@ class TrashPurgeView(APIView):
                 examples=[OpenApiExample("Нет списка", value={"rejected": ["Обязательное поле."]})],
             ),
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права очищать корзину."),
+            403: forbidden("Нет права очищать корзину."),
             409: OpenApiResponse(
                 REFUSAL,
                 description="Папку не удалось удалить; записи в базе не изменились.",

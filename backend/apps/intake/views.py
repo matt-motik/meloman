@@ -25,6 +25,7 @@ from rest_framework.views import APIView
 from apps.audit.models import JournalEntry
 from apps.audit.serializers import JournalEntrySerializer
 from apps.core.models import ServiceSettings
+from apps.core.openapi import MESSAGE, field_errors, forbidden
 from apps.core.pagination import PageNumberPagination
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake import workflow
@@ -52,7 +53,7 @@ from apps.users.models import User
 
 TAG = "Входящие"
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
-NO_VIEW_RIGHT = OpenApiResponse(description="Нет права просматривать Входящие.")
+NO_VIEW_RIGHT = forbidden("Нет права просматривать Входящие.")
 
 FORMATS = ", ".join(sorted(ext[1:].upper() for ext in AUDIO_EXTENSIONS))
 ISSUE_CODES = "\n".join(f"- `{code}` — {text}" for code, text in ISSUE_DESCRIPTIONS.items())
@@ -70,7 +71,6 @@ CONFIDENCE_SCALE = """\
 Отмечается вариант с наибольшей достоверностью, итог кандидата — минимум по
 исполнителю, альбому и названиям треков."""
 
-MESSAGE = inline_serializer("Message", {"detail": serializers.CharField()})
 ACCEPT_PROBLEMS = inline_serializer(
     "AcceptProblems",
     {
@@ -98,6 +98,10 @@ HISTORY_PAGE = inline_serializer(
         "previous": serializers.URLField(allow_null=True),
         "results": JournalEntrySerializer(many=True),
     },
+)
+RELEASE_ERRORS = field_errors("ReleaseChoiceErrors", "release_id")
+SEARCH_ERRORS = field_errors(
+    "MusicBrainzSearchErrors", "non_field_errors", "artist", "album", "catalog_number"
 )
 NOT_FOUND = OpenApiResponse(description="Кандидата нет.")
 MUSICBRAINZ_DOWN = OpenApiResponse(
@@ -164,8 +168,17 @@ class ScanView(APIView):
         responses={
             202: MESSAGE,
             401: NO_TOKEN,
-            403: OpenApiResponse(description="Нет права запускать сканирование."),
-            409: OpenApiResponse(MESSAGE, description="Сканирование уже идёт."),
+            403: forbidden("Нет права запускать сканирование."),
+            409: OpenApiResponse(
+                MESSAGE,
+                description="Сканирование уже идёт.",
+                examples=[
+                    OpenApiExample(
+                        "Уже идёт",
+                        value={"detail": "Сканирование уже идёт — дождитесь, пока оно закончится."},
+                    )
+                ],
+            ),
         },
     )
     def post(self, request: Request) -> Response:
@@ -348,10 +361,22 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         responses={
             200: CandidateDetailSerializer,
             400: OpenApiResponse(
+                OpenApiTypes.OBJECT,
                 description=(
                     "Ошибки в наборе — по путям, например "
-                    '`{"fields": {"1": {"proposal": ["У этого поля нет такого варианта."]}}}`.'
-                )
+                    '`{"fields": {"0": {"proposal": ["У этого поля нет такого варианта."]}}}`.'
+                ),
+                examples=[
+                    OpenApiExample(
+                        "Нет такого варианта",
+                        value={
+                            "fields": {"0": {"proposal": ["У этого поля нет такого варианта."]}}
+                        },
+                    ),
+                    OpenApiExample(
+                        "Нет такой обложки", value={"cover": ["У кандидата нет такой обложки."]}
+                    ),
+                ],
             ),
             401: NO_TOKEN,
             403: _forbidden(EDIT_FORBIDDEN),
@@ -388,7 +413,13 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         responses={
             200: CandidateDetailSerializer,
             400: OpenApiResponse(
-                description='Такого издания в MusicBrainz нет: `{"release_id": [...]}`.'
+                RELEASE_ERRORS,
+                description='Такого издания в MusicBrainz нет: `{"release_id": [...]}`.',
+                examples=[
+                    OpenApiExample(
+                        "Издания нет", value={"release_id": ["В MusicBrainz такого издания нет."]}
+                    )
+                ],
             ),
             401: NO_TOKEN,
             403: _forbidden(EDIT_FORBIDDEN),
@@ -438,7 +469,16 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         ],
         responses={
             200: ReleaseVariantSerializer(many=True),
-            400: OpenApiResponse(description="Не указаны ни альбом, ни каталожный номер."),
+            400: OpenApiResponse(
+                SEARCH_ERRORS,
+                description="Не указаны ни альбом, ни каталожный номер.",
+                examples=[
+                    OpenApiExample(
+                        "Нечего искать",
+                        value={"non_field_errors": ["Укажите альбом или каталожный номер."]},
+                    )
+                ],
+            ),
             401: NO_TOKEN,
             403: _forbidden(EDIT_FORBIDDEN),
             404: NOT_FOUND,

@@ -120,7 +120,7 @@ class AlbumDetailSerializer(AlbumSerializer):
 class TrackSerializer(DiscTrackSerializer):
     """Трек в общем списке: с альбомом и номером диска."""
 
-    album = AlbumRefSerializer()
+    album = AlbumRefSerializer(help_text="Альбом, в котором лежит трек.")
 
     class Meta(DiscTrackSerializer.Meta):
         fields = (
@@ -278,6 +278,11 @@ class ArtistDetailSerializer(ArtistSerializer):
 
     class Meta(ArtistSerializer.Meta):
         fields = (*ArtistSerializer.Meta.fields, "musicbrainz_id", "aliases", "albums")
+        extra_kwargs = {
+            "musicbrainz_id": {
+                "help_text": "MBID исполнителя в MusicBrainz; пусто, если неизвестен."
+            }
+        }
 
 
 def _renamed_layout_problems(artist: Artist) -> list[str]:
@@ -364,8 +369,8 @@ class TrashedAlbumSerializer(serializers.Serializer[Any]):
     artist = serializers.CharField(help_text="Имя исполнителя.")
     title = serializers.CharField()
     year = serializers.IntegerField(allow_null=True)
-    edition = serializers.CharField()
-    quality = serializers.CharField()
+    edition = serializers.CharField(help_text="Издание: «2004, Capitol, EU, Remastered».")
+    quality = serializers.CharField(help_text="Качество по файлам: «FLAC 24-96», «DSD64».")
     deleted_at = serializers.DateTimeField(help_text="Когда альбом убрали в корзину.")
     deleted_by = TrashUserSerializer(allow_null=True, help_text="Пусто — пользователя уже нет.")
     size = serializers.IntegerField(
@@ -388,8 +393,10 @@ class RejectedInTrashSerializer(serializers.Serializer[Any]):
 class TrashContentsSerializer(serializers.Serializer[Any]):
     """Перечень корзины: альбомы и отклонённые кандидаты, новые сверху."""
 
-    albums = TrashedAlbumSerializer(many=True)
-    rejected = RejectedInTrashSerializer(many=True)
+    albums = TrashedAlbumSerializer(many=True, help_text="Альбомы в корзине, новые сверху.")
+    rejected = RejectedInTrashSerializer(
+        many=True, help_text="Отклонённые кандидаты с папкой в корзине, новые сверху."
+    )
 
 
 class TrashPurgeSerializer(serializers.Serializer[Any]):
