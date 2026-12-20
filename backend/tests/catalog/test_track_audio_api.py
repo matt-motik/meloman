@@ -73,6 +73,21 @@ class TestListen:
         assert response["Content-Type"] == "audio/flac"
         assert b"".join(response.streaming_content) == content
 
+    def test_nginx_serves_file_from_collection(self, api, api_client, collection, settings):
+        settings.AUDIO_ACCEL_ROOT = str(collection.parent)
+        track = TrackFactory.create(path="Artist/Album/01.flac")
+        put_file(collection, track)
+        url = api.get(TRACKS).json()["results"][0]["audio_url"]
+
+        response = api_client.get(url)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response["Content-Type"] == "audio/flac"
+        assert response["X-Accel-Redirect"] == (
+            f"/protected-music/{collection.name}/Artist/Album/01.flac"
+        )
+        assert response.content == b""
+
     def test_missing_file_is_not_found(self, listener, api_client, collection):
         track = TrackFactory.create()
 

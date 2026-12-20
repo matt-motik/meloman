@@ -160,6 +160,11 @@ COVERART_URL = env.str("COVERART_URL", default="https://coverartarchive.org/")
 # ffmpeg режет образы с CUE на треки. По умолчанию ищется в PATH.
 FFMPEG_BINARY = env.str("FFMPEG_BINARY", default="ffmpeg")
 
+# Папка с музыкой, которую видят и Django, и Nginx. Задана — треки для прослушивания отдаёт
+# Nginx: перемотка работает, и Gunicorn не занят, пока трек играет. Пусто (разработка
+# без Docker) — отдаёт сам Django, целиком и без перемотки.
+AUDIO_ACCEL_ROOT = env.str("AUDIO_ACCEL_ROOT", default="")
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Meloman API",
     "DESCRIPTION": (

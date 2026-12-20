@@ -1,15 +1,18 @@
 """Прослушивание трека в браузере по подписанной ссылке.
 
 Тег `<audio>` не умеет присылать токен, поэтому карточка трека отдаёт ссылку с подписью.
-Ссылка открывает один трек одному пользователю и живёт два часа.
+Ссылка открывает один трек одному пользователю и живёт два часа. Права проверяет Django,
+а сам файл в Docker отдаёт Nginx.
 """
 
+import logging
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
+from django.conf import settings
 from django.core.signing import BadSignature, TimestampSigner
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBase
 from django.urls import reverse
 from rest_framework.exceptions import PermissionDenied, UnsupportedMediaType
 from rest_framework.request import Request
@@ -18,9 +21,13 @@ from apps.catalog.models import PLAYABLE_TYPES, AudioFormat, Track
 from apps.intake.models import CandidateTrack
 from apps.users.models import User
 
+logger = logging.getLogger(__name__)
+
 # Альбом целиком успевает доиграть, а карточка при каждом открытии выдаёт свежую ссылку.
 LINK_LIFETIME = timedelta(hours=2)
 DENIED = "Ссылка неверна или устарела — откройте карточку трека заново."
+# Адрес внутренней папки Nginx, откуда он отдаёт файлы (`location ... internal` в его конфиге).
+ACCEL_PREFIX = "/protected-music/"
 
 signer = TimestampSigner(salt="audio-preview")
 
@@ -71,16 +78,35 @@ def _signed_user(sign: str, kind: str, track_id: str) -> User | None:
     return User.objects.filter(pk=user_id, is_active=True).first()
 
 
-def audio_response(file: Path, audio_format: str) -> FileResponse:
+def audio_response(file: Path, audio_format: str) -> HttpResponseBase:
     """Файл трека для тега `<audio>`.
+
+    С `AUDIO_ACCEL_ROOT` ответ пустой, а файл с перемоткой отдаёт Nginx по заголовку
+    `X-Accel-Redirect`; без неё файл отдаёт сам Django.
 
     Raises:
         UnsupportedMediaType: Браузер этот формат не играет.
-        Http404: Файла нет на диске.
+        Http404: Файла нет на диске или он лежит вне `AUDIO_ACCEL_ROOT`.
     """
     if audio_format not in PLAYABLE_TYPES:
         label = AudioFormat(audio_format).label
         raise UnsupportedMediaType(audio_format, detail=f"Формат {label} браузер не играет.")
     if not file.is_file():
         raise Http404
-    return FileResponse(file.open("rb"), content_type=PLAYABLE_TYPES[audio_format])
+    content_type = PLAYABLE_TYPES[audio_format]
+    if not settings.AUDIO_ACCEL_ROOT:
+        return FileResponse(file.open("rb"), content_type=content_type)
+    root = Path(settings.AUDIO_ACCEL_ROOT)
+    if not file.is_relative_to(root):
+        logger.error(
+            "Файл %s лежит вне папки %s, которую отдаёт Nginx: проверьте пути в настройках "
+            "сервиса и AUDIO_ACCEL_ROOT",
+            file,
+            root,
+        )
+        raise Http404
+    # Content-Type обязателен: Nginx берёт его из ответа Django, иначе будет text/html.
+    response = HttpResponse(content_type=content_type)
+    # В именах бывают `;`, `#`, `?` и `%`; Nginx раскодирует адрес сам.
+    response["X-Accel-Redirect"] = ACCEL_PREFIX + quote(file.relative_to(root).as_posix())
+    return response

@@ -15,6 +15,8 @@ x-backend: &backend
   environment:
     DATABASE_URL: postgres://meloman:${POSTGRES_PASSWORD}@postgres:5432/meloman
     REDIS_URL: redis://redis:6379/0
+    # Треки для прослушивания отдаёт Nginx из той же папки, что смонтирована у него в /music.
+    AUDIO_ACCEL_ROOT: /music
   # Папка с музыкой подключается целиком: Incoming, коллекция и корзина должны
   # быть на одном томе, иначе перенос альбома станет копированием.
   volumes:

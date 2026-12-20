@@ -76,6 +76,20 @@ class TestListen:
         assert response["Content-Type"] == "audio/flac"
         assert b"".join(response.streaming_content) == b"flac sound"
 
+    def test_nginx_serves_file_from_incoming(self, candidate, api, api_client, incoming, settings):
+        settings.AUDIO_ACCEL_ROOT = str(incoming.parent)
+        add_track(candidate, incoming)
+        [url] = card_links(api, candidate)
+
+        response = api_client.get(url)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response["Content-Type"] == "audio/flac"
+        assert response["X-Accel-Redirect"] == (
+            f"/protected-music/{incoming.name}/Artist%20-%20Album/01.flac"
+        )
+        assert response.content == b""
+
     def test_cue_image_is_served_whole(self, candidate, api, api_client, incoming):
         add_track(
             candidate, incoming, "image.flac", track_number=1, cue_start_ms=0, cue_end_ms=60_000

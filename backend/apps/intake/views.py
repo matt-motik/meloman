@@ -6,7 +6,7 @@ from typing import Any, cast, override
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Prefetch, QuerySet
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseRedirect
+from django.http import Http404, HttpResponse, HttpResponseBase, HttpResponseRedirect
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -33,6 +33,7 @@ from apps.core.openapi import (
     MESSAGE,
     NOT_PLAYABLE,
     SIGN,
+    audio_delivery,
     field_errors,
     forbidden,
 )
@@ -726,7 +727,8 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
             "`audio_url` трека в карточке кандидата. Она действует 2 часа и открывает один "
             "трек тому, кто получил карточку. Если пользователя заблокировали или он потерял "
             "право смотреть Входящие, ссылка перестаёт работать — 403.\n\n"
-            "Трек из образа с CUE отдаётся всем файлом образа: где трек начинается и "
+            + audio_delivery("/protected-music/incoming/Artist%20-%20Album/01.flac")
+            + "\n\nТрек из образа с CUE отдаётся всем файлом образа: где трек начинается и "
             "кончается, говорят `cue_start_ms` и `cue_end_ms` в карточке. Пока кандидат "
             "добавляется в коллекцию или уже закрыт, файлов во Входящих нет — 404."
         ),
@@ -758,7 +760,7 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         authentication_classes=(),
         permission_classes=(AllowAny,),
     )
-    def track_audio(self, request: Request, pk: str, track_id: str) -> FileResponse:
+    def track_audio(self, request: Request, pk: str, track_id: str) -> HttpResponseBase:
         """Отдаёт файл трека кандидата, если подпись в ссылке верна."""
         check_sign(request, "candidate", track_id, "intake.view_candidatetrack")
         candidate = self.get_object()

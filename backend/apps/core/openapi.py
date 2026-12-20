@@ -31,6 +31,15 @@ def field_errors(name: str, *fields: str) -> serializers.Serializer[None]:
     )
 
 
+def audio_delivery(example: str) -> str:
+    """Абзац описания прослушивания: кто отдаёт файл, Nginx или Django."""
+    return (
+        "В Docker ответ пустой, а файл с перемоткой (`Range`) отдаёт Nginx по заголовку, "
+        f"например `X-Accel-Redirect: {example}`. Без Docker файл отдаёт сам Django — "
+        "целиком и без перемотки."
+    )
+
+
 SIGN = OpenApiParameter(
     "sign",
     OpenApiTypes.STR,

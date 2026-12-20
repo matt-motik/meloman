@@ -1,10 +1,11 @@
+import logging
 import time
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.core.signing import TimestampSigner
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from rest_framework.exceptions import PermissionDenied, UnsupportedMediaType
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
@@ -199,5 +200,43 @@ class TestAudioResponse:
         assert error.value.detail == detail
 
     def test_missing_file(self, tmp_path):
+        with pytest.raises(Http404):
+            audio_response(tmp_path / "gone.flac", AudioFormat.FLAC)
+
+
+class TestNginxHandoff:
+    def test_header_instead_of_file(self, tmp_path, settings):
+        settings.AUDIO_ACCEL_ROOT = str(tmp_path)
+        file = tmp_path / "collection" / "Группа" / "Да; нет #1? 100%.flac"
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"sound")
+
+        response = audio_response(file, AudioFormat.FLAC)
+
+        assert isinstance(response, HttpResponse)
+        assert response.status_code == 200
+        assert response["Content-Type"] == "audio/flac"
+        assert response["X-Accel-Redirect"] == (
+            "/protected-music/collection/%D0%93%D1%80%D1%83%D0%BF%D0%BF%D0%B0/"
+            "%D0%94%D0%B0%3B%20%D0%BD%D0%B5%D1%82%20%231%3F%20100%25.flac"
+        )
+        assert response.content == b""
+
+    def test_file_outside_root(self, tmp_path, settings, caplog):
+        settings.AUDIO_ACCEL_ROOT = str(tmp_path / "music")
+        file = tmp_path / "other" / "01.flac"
+        file.parent.mkdir()
+        file.write_bytes(b"sound")
+
+        with caplog.at_level(logging.ERROR), pytest.raises(Http404):
+            audio_response(file, AudioFormat.FLAC)
+
+        assert "лежит вне папки" in caplog.text
+        assert str(file) in caplog.text
+        assert str(tmp_path / "music") in caplog.text
+
+    def test_missing_file_is_not_found_before_header(self, tmp_path, settings):
+        settings.AUDIO_ACCEL_ROOT = str(tmp_path)
+
         with pytest.raises(Http404):
             audio_response(tmp_path / "gone.flac", AudioFormat.FLAC)

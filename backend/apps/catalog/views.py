@@ -6,7 +6,7 @@ from typing import Any, cast, override
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q, QuerySet, Value
 from django.db.models.functions import Coalesce, Lower, NullIf
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponseBase
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiExample,
@@ -55,7 +55,7 @@ from apps.catalog.trash import (
     trash_contents,
 )
 from apps.core.models import ServiceSettings
-from apps.core.openapi import BAD_LINK, NOT_PLAYABLE, SIGN, forbidden
+from apps.core.openapi import BAD_LINK, NOT_PLAYABLE, SIGN, audio_delivery, forbidden
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake.covers import COVER_FILE
 from apps.users.models import User
@@ -500,7 +500,10 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
             "Файл трека для тега `<audio>`. Токен не нужен: ссылку берут из `audio_url` "
             "карточки трека. Она действует 2 часа и открывает один трек тому, кто получил "
             "карточку. Если пользователя заблокировали или он потерял право смотреть "
-            "медиатеку, ссылка перестаёт работать — 403."
+            "медиатеку, ссылка перестаёт работать — 403.\n\n"
+            + audio_delivery(
+                "/protected-music/collection/The%20Beatles/1965%20-%20Help/01%20-%20Help.flac"
+            )
         ),
         parameters=[SIGN],
         responses={
@@ -518,7 +521,7 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
         authentication_classes=(),
         permission_classes=(AllowAny,),
     )
-    def audio(self, request: Request, pk: str) -> FileResponse:
+    def audio(self, request: Request, pk: str) -> HttpResponseBase:
         """Отдаёт файл трека, если подпись в ссылке верна."""
         check_sign(request, "track", pk, "catalog.view_track")
         track = self.get_object()
