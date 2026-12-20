@@ -1,4 +1,5 @@
 from datetime import timedelta
+from pathlib import PurePosixPath
 
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
@@ -165,6 +166,29 @@ class TestTracks:
             "Yesterday",
             ProposalSource.FILENAME,
         )
+
+    def test_vinyl_positions_become_numbers(self, incoming):
+        flac(incoming, "Raise The Roof/B1. Trouble With My Lover.flac")
+        flac(incoming, "Raise The Roof/A2. The Price Of Love.flac")
+        flac(incoming, "Raise The Roof/A10. Go Your Way.flac")
+        flac(incoming, "Raise The Roof/A1. Quattro.flac")
+
+        candidate = run("Raise The Roof")
+
+        names = {
+            track.track_number: PurePosixPath(track.path).name for track in candidate.tracks.all()
+        }
+        assert names == {
+            1: "A1. Quattro.flac",
+            2: "A2. The Price Of Love.flac",
+            3: "A10. Go Your Way.flac",
+            4: "B1. Trouble With My Lover.flac",
+        }
+
+    def test_vinyl_position_does_not_override_tag_number(self, incoming):
+        flac(incoming, "Raise The Roof/A1. Quattro.flac", TRACKNUMBER="7")
+
+        assert run("Raise The Roof").tracks.get().track_number == 7
 
     def test_disc_numbers(self, incoming):
         flac(incoming, "White Album/CD1/01.flac")

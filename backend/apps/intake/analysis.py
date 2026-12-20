@@ -413,6 +413,7 @@ def _build_tracks(root: Path, analysis: _Analysis) -> None:
         covered: set[str] = set()
         if cue_paths:
             covered = _cue_tracks(analysis, folder, names, cue_paths, by_path)
+        vinyl: list[tuple[str, _Track]] = []
         for path in folder_audio:
             f = by_path.get(path)
             if f is None or PurePosixPath(path).name in covered:
@@ -420,8 +421,19 @@ def _build_tracks(root: Path, analysis: _Analysis) -> None:
             name = parse_file_name(PurePosixPath(path).stem)
             number = split_number(f.tag("tracknumber"))[0] or name.track
             disc = album.discs.get(folder) or split_number(f.tag("discnumber"))[0] or name.disc
-            analysis.tracks.append(_Track(f, disc or 1, number))
+            track = _Track(f, disc or 1, number)
+            analysis.tracks.append(track)
+            if number is None and name.position:
+                vinyl.append((name.position, track))
+        _number_vinyl(vinyl)
     analysis.tracks.sort(key=lambda t: (t.disc, t.number or 999, t.file.path))
+
+
+def _number_vinyl(tracks: list[tuple[str, _Track]]) -> None:
+    """Треки без номера, но с позицией винила в имени (A1, A2, B1…), нумерует по порядку."""
+    ordered = sorted(tracks, key=lambda item: (item[0][0], int(item[0][1:])))
+    for number, (_, track) in enumerate(ordered, start=1):
+        track.number = number
 
 
 def _cue_tracks(
