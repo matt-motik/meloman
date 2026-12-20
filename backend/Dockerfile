@@ -34,4 +34,6 @@ USER meloman
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py collectstatic --noinput && exec gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 2"]
+# Управляющий сокет Gunicorn создаётся в домашней папке, а у пользователя
+# контейнера её нет.
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py collectstatic --noinput && exec gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 2 --no-control-socket"]
