@@ -1,11 +1,15 @@
+import io
+
 import httpx
 import pytest
 from django.utils import timezone
+from PIL import Image
 
 from apps.core.models import ServiceSettings
 from apps.intake import analysis, releases
+from apps.intake.covers import CoverError, cover_jpeg, embedded_copy
 from apps.intake.issues import IssueCode
-from apps.intake.models import NO_COVER, CandidateStatus, CoverSource
+from apps.intake.models import NO_COVER, CandidateCover, CandidateStatus, CoverSource
 from apps.users.roles import Role
 from tests.audio_files import make_flac
 from tests.conftest import coverart_json, musicbrainz_json
@@ -412,3 +416,90 @@ class TestEditionChange:
         candidate.refresh_from_db()
         assert str(candidate.musicbrainz_release_id) == US_RISK
         assert marked(candidate) == [f"folder:{JAPAN_FOLDER}/cover.jpg"]
+
+
+def picture(data):
+    """Формат и размер картинки по её байтам."""
+    with Image.open(io.BytesIO(data)) as image:
+        return image.format, image.size
+
+
+class TestCoverJpeg:
+    ARCHIVE_URL = "https://coverartarchive.org/release/x/1-1200.jpg"
+
+    def test_jpeg_is_taken_as_it_is(self, tmp_path):
+        original = image_bytes(60, 40)
+        (tmp_path / "Album").mkdir()
+        (tmp_path / "Album" / "front.jpg").write_bytes(original)
+        cover = CandidateCover(source=CoverSource.FOLDER, path="Album/front.jpg")
+
+        assert cover_jpeg(cover, tmp_path) == original
+
+    @pytest.mark.parametrize("kind", ["PNG", "GIF", "WEBP", "TIFF"])
+    def test_other_formats_become_jpeg(self, tmp_path, kind):
+        (tmp_path / "front.img").write_bytes(image_bytes(60, 40, kind))
+        cover = CandidateCover(source=CoverSource.FOLDER, path="front.img")
+
+        assert picture(cover_jpeg(cover, tmp_path)) == ("JPEG", (60, 40))
+
+    def test_picture_from_tags(self, tmp_path):
+        original = image_bytes(60, 40)
+        make_flac(tmp_path / "01.flac", picture=original)
+        cover = CandidateCover(source=CoverSource.EMBEDDED, path="01.flac")
+
+        assert cover_jpeg(cover, tmp_path) == original
+
+    def test_png_from_tags_becomes_jpeg(self, tmp_path):
+        make_flac(tmp_path / "01.flac", picture=image_bytes(60, 40, "PNG"))
+        cover = CandidateCover(source=CoverSource.EMBEDDED, path="01.flac")
+
+        assert picture(cover_jpeg(cover, tmp_path)) == ("JPEG", (60, 40))
+
+    def test_archive_image_is_downloaded(self, tmp_path, coverart):
+        original = image_bytes(60, 40)
+        coverart.get(url=self.ARCHIVE_URL).respond(content=original)
+        cover = CandidateCover(source=CoverSource.COVERARTARCHIVE, url=self.ARCHIVE_URL)
+
+        assert cover_jpeg(cover, tmp_path) == original
+
+    def test_archive_failure_asks_to_choose_another(self, tmp_path, coverart):
+        coverart.get(url=self.ARCHIVE_URL).respond(503)
+        cover = CandidateCover(source=CoverSource.COVERARTARCHIVE, url=self.ARCHIVE_URL)
+
+        with pytest.raises(CoverError) as error:
+            cover_jpeg(cover, tmp_path)
+
+        assert str(error.value) == (
+            "Cover Art Archive ответил ошибкой 503. Выберите другую обложку или подтвердите позже."
+        )
+
+    def test_not_a_picture(self, tmp_path):
+        (tmp_path / "front.jpg").write_text("не картинка")
+        cover = CandidateCover(source=CoverSource.FOLDER, path="front.jpg")
+
+        with pytest.raises(CoverError, match=r"«front\.jpg» не открывается как картинка"):
+            cover_jpeg(cover, tmp_path)
+
+    def test_picture_gone_from_tags(self, tmp_path):
+        make_flac(tmp_path / "01.flac")
+        cover = CandidateCover(source=CoverSource.EMBEDDED, path="01.flac")
+
+        with pytest.raises(CoverError, match=r"«01\.flac» не открывается как картинка"):
+            cover_jpeg(cover, tmp_path)
+
+
+class TestEmbeddedCopy:
+    def test_large_picture_shrinks_to_1000_px(self):
+        result = embedded_copy(image_bytes(1500, 1000))
+
+        assert picture(result) == ("JPEG", (1000, 667))
+
+    @pytest.mark.parametrize("size", [(600, 400), (1000, 1000)])
+    def test_small_picture_is_not_touched(self, size):
+        original = image_bytes(*size)
+
+        assert embedded_copy(original) is original
+
+    def test_broken_picture(self):
+        with pytest.raises(CoverError, match="Не удалось уменьшить обложку"):
+            embedded_copy(b"not a picture")

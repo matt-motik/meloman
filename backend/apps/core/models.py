@@ -116,6 +116,12 @@ class ServiceSettings(models.Model):
         default=5,
         help_text="Папка разбирается, только если её файлы не менялись это время.",
     )
+    embed_cover = models.BooleanField(
+        "прописывать обложку в файлы",
+        default=False,
+        help_text="Включено — в каждый трек записывается обложка, JPEG не больше 1000 px. "
+        "Выключено — картинки из треков удаляются, обложка остаётся только в cover.jpg.",
+    )
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="кто изменил",

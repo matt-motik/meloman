@@ -1,8 +1,8 @@
 """Клиент Cover Art Archive: передняя обложка издания MusicBrainz.
 
-Архив отвечает по MBID того же издания, что выбрано в MusicBrainz. Самих картинок
-клиент не качает, только находит адреса: большую — для записи в коллекцию и
-среднюю — для предпросмотра.
+Архив отвечает по MBID того же издания, что выбрано в MusicBrainz. При разборе клиент
+находит только адреса: большую картинку — для записи в коллекцию и среднюю — для
+предпросмотра. Скачивается картинка один раз, когда альбом добавляют в коллекцию.
 """
 
 from dataclasses import dataclass
@@ -13,6 +13,8 @@ from django.conf import settings
 from apps.integrations.musicbrainz import user_agent
 
 TIMEOUT = 5
+# Картинка весит сотни килобайт, а архив отдаёт её не быстро.
+DOWNLOAD_TIMEOUT = 30
 FULL_SIZE = "1200"
 PREVIEW_SIZE = "500"
 
@@ -76,6 +78,32 @@ def front_cover(release_id: str) -> CoverArt | None:
         )
     except (ValueError, KeyError, TypeError) as e:
         raise CoverArtError("Cover Art Archive ответил непонятно.") from e
+
+
+def download(url: str) -> bytes:
+    """Скачивает картинку обложки.
+
+    Args:
+        url: Адрес картинки из `CoverArt.url`.
+
+    Returns:
+        Байты картинки.
+
+    Raises:
+        CoverArtError: Архив не ответил или ответил ошибкой.
+    """
+    try:
+        response = httpx.get(
+            url,
+            headers={"User-Agent": user_agent()},
+            timeout=DOWNLOAD_TIMEOUT,
+            follow_redirects=True,
+        )
+    except httpx.HTTPError as e:
+        raise CoverArtError(f"Cover Art Archive недоступен: нет связи ({type(e).__name__}).") from e
+    if response.status_code != httpx.codes.OK:
+        raise CoverArtError(f"Cover Art Archive ответил ошибкой {response.status_code}.")
+    return response.content
 
 
 def _https(url: str) -> str:

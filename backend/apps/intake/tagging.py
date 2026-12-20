@@ -8,7 +8,11 @@ from apps.intake.models import Candidate
 
 
 def track_tags(
-    candidate: Candidate, chosen: ChosenAlbum, *, disc_total: int | None = None
+    candidate: Candidate,
+    chosen: ChosenAlbum,
+    *,
+    disc_total: int | None = None,
+    picture: bytes | None = None,
 ) -> dict[int, TagValues]:
     """Собирает теги каждого трека кандидата.
 
@@ -20,6 +24,7 @@ def track_tags(
         chosen: Итоговые значения кандидата.
         disc_total: Сколько дисков будет в альбоме. По умолчанию — сколько их у кандидата;
             число нужно задать, когда альбом дополняют новыми дисками.
+        picture: JPEG, который пишется в каждый трек как обложка; None — без обложки.
 
     Returns:
         Теги по ID треков кандидата.
@@ -46,6 +51,7 @@ def track_tags(
             label=chosen.label,
             catalog_number=chosen.catalog_number,
             musicbrainz_album_id=release_id,
+            picture=picture,
         )
         for track in chosen.tracks
     }

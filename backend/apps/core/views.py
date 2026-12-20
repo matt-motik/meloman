@@ -32,7 +32,8 @@ class ServiceSettingsView(generics.RetrieveUpdateAPIView[ServiceSettings]):
     @extend_schema(
         summary="Настройки сервиса",
         description=(
-            "Пути к папкам, шаблон папок, стиль регистра, адрес LMS, расписание. "
+            "Пути к папкам, шаблон папок, стиль регистра, адрес LMS, расписание, "
+            "запись обложки в файлы. "
             "В `folders` — есть ли каждая папка на диске и можно ли в неё писать."
         ),
         responses={200: ServiceSettingsSerializer, 401: NO_TOKEN, 403: OWNER_ONLY},
@@ -50,7 +51,9 @@ class ServiceSettingsView(generics.RetrieveUpdateAPIView[ServiceSettings]):
             "номер с нулём — {track:02}. "
             "Подстановка без значения пропадает вместе со скобками вокруг неё, а диски "
             "многодисковых альбомов ложатся в подпапки CD1, CD2, если в шаблоне нет {disc}. "
-            "Отсутствующая папка не мешает сохранению — смотрите `folders` в ответе."
+            "Отсутствующая папка не мешает сохранению — смотрите `folders` в ответе. "
+            "Запись обложки в файлы (`embed_cover`) касается только альбомов, "
+            "добавленных после изменения."
         ),
         responses={
             200: ServiceSettingsSerializer,

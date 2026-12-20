@@ -7,7 +7,8 @@
 2. Бэкап: исходные папки целиком переезжают из Incoming в бэкап — переносом, а не
    копией, поэтому на том же томе это мгновенно. Дальше работа идёт с ними.
 3. Сборка рядом с коллекцией, в `.meloman-tmp`: образы режутся на треки, остальные
-   треки копируются, во все пишутся теги, туда же копируются прочие файлы альбома.
+   треки копируются, во все пишутся теги, туда же копируются прочие файлы альбома
+   и кладётся выбранная обложка.
 4. Готовая папка одним переименованием встаёт на своё место в коллекции.
 5. Записи в базе — одной транзакцией. Сразу после них в очередь ставится обновление
    библиотеки в LMS; если не вышло, альбом всё равно остаётся добавленным.
@@ -50,6 +51,7 @@ from apps.core.files import (
 from apps.core.models import ServiceSettings
 from apps.intake.artists import find_in_dictionary
 from apps.intake.chosen import ChosenAlbum, chosen_album
+from apps.intake.covers import COVER_FILE, CoverError, cover_jpeg, embedded_copy
 from apps.intake.images import ImageError, image_cuts
 from apps.intake.incoming import (
     AUDIO_EXTENSIONS,
@@ -57,7 +59,7 @@ from apps.intake.incoming import (
     AlbumFolder,
     find_album,
 )
-from apps.intake.models import Candidate, CandidateStatus, DuplicateDecision
+from apps.intake.models import Candidate, CandidateCover, CandidateStatus, DuplicateDecision
 from apps.intake.tagging import track_tags
 from apps.intake.target import Target, candidate_target
 from apps.intake.workflow import TransitionError, fail_adding, finish_adding
@@ -102,6 +104,7 @@ _HUMAN_ERRORS = (
     AddingError,
     SplitError,
     ImageError,
+    CoverError,
     TagWriteError,
     AudioReadError,
     NotEnoughSpaceError,
@@ -118,6 +121,7 @@ class _Job:
         incoming: Папка Incoming.
         collection: Папка коллекции.
         backup_root: Папка бэкапов.
+        embed_cover: Записывать обложку в теги каждого трека.
         backup: Папка бэкапа этого кандидата, если она есть: прошлый запуск мог
             оборваться, и тогда исходные файлы лежат уже там.
         destination: Куда встаёт папка альбома в коллекции.
@@ -129,6 +133,7 @@ class _Job:
     incoming: Path
     collection: Path
     backup_root: Path
+    embed_cover: bool
     backup: Path | None = None
     destination: Path | None = None
     placed: bool = False
@@ -158,10 +163,19 @@ class _Plan:
 
 @dataclass
 class _Built:
-    """Результат сборки: готовые файлы треков и была ли нарезка образов."""
+    """Результат сборки: готовые файлы треков, была ли нарезка образов и что с обложкой.
+
+    Attributes:
+        audio: Готовый файл каждого трека по ID трека кандидата.
+        image_cut: Образы были нарезаны на треки.
+        cover: Откуда взята обложка; пусто, если обложки нет.
+        cover_embedded: Обложка записана в теги треков.
+    """
 
     audio: dict[int, AudioFile]
     image_cut: bool
+    cover: str
+    cover_embedded: bool
 
 
 def add_candidate(candidate_id: int) -> None:
@@ -183,6 +197,7 @@ def add_candidate(candidate_id: int) -> None:
         Path(service.incoming_path),
         Path(service.collection_path),
         Path(service.backup_path),
+        service.embed_cover,
     )
     if candidate.backup_path:
         job.backup = job.backup_root / candidate.backup_path
@@ -318,6 +333,11 @@ def _back_up(job: _Job) -> Path:
 def _build(job: _Job, root: Path, album: AlbumFolder, plan: _Plan) -> _Built:
     """Собирает альбом в `.meloman-tmp`: такой же, каким он ляжет в коллекцию."""
     chosen, target = plan.chosen, plan.target
+    # Обложку получаем до копирования: недоступный Cover Art Archive не стоит долгой работы.
+    cover = job.candidate.covers.filter(is_selected=True).first()
+    jpeg = cover_jpeg(cover, root) if cover else None
+    picture = embedded_copy(jpeg) if jpeg and job.embed_cover else None
+
     images = image_cuts(root, [track.source for track in chosen.tracks])
     cuts: dict[Path, list[Cut]] = defaultdict(list)
     for track in chosen.tracks:
@@ -332,19 +352,34 @@ def _build(job: _Job, root: Path, album: AlbumFolder, plan: _Plan) -> _Built:
     for image, image_parts in cuts.items():
         cut_image(image, image_parts)
 
-    tags = track_tags(job.candidate, chosen)
+    tags = track_tags(job.candidate, chosen, picture=picture)
     audio: dict[int, AudioFile] = {}
     for track in chosen.tracks:
         path = job.staging / target.files[track.id]
         write_tags(path, tags[track.id])
         audio[track.id] = read_audio(path)
 
-    _copy_other_files(job, root, album, plan)
-    return _Built(audio, image_cut=bool(images))
+    _copy_other_files(job, root, album, plan, cover)
+    if jpeg:
+        (job.staging / plan.album_folder / COVER_FILE).write_bytes(jpeg)
+    return _Built(
+        audio,
+        image_cut=bool(images),
+        cover=cover.source if cover else "",
+        cover_embedded=picture is not None,
+    )
 
 
-def _copy_other_files(job: _Job, root: Path, album: AlbumFolder, plan: _Plan) -> None:
-    """Копирует в сборку прочие файлы папок альбома — сканы, логи, заметки — с их структурой."""
+def _copy_other_files(
+    job: _Job, root: Path, album: AlbumFolder, plan: _Plan, cover: CandidateCover | None
+) -> None:
+    """Копирует в сборку прочие файлы папок альбома — сканы, логи, заметки — с их структурой.
+
+    В корне папки альбома не копируются два вида файлов: любой `cover.jpg` — это имя
+    всегда занимает выбранная обложка, а если её нет, то нет и такого файла — и сама
+    выбранная картинка под другим именем: она станет `cover.jpg`, и две одинаковые
+    картинки рядом не лежат.
+    """
     if not album.path:
         # Из корня Incoming переехали одни треки, копировать нечего.
         return
@@ -361,7 +396,10 @@ def _copy_other_files(job: _Job, root: Path, album: AlbumFolder, plan: _Plan) ->
                     continue
                 source = folder / name
                 relative = PurePosixPath(source.relative_to(root).as_posix())
-                destination = staged_album / _inside_album(relative, album, disc_folders)
+                inside = _inside_album(relative, album, disc_folders)
+                if _taken_by_cover(inside, relative, cover):
+                    continue
+                destination = staged_album / inside
                 if destination.exists():
                     raise AddingError(
                         f"Файл «{relative}» совпал по имени с другим файлом альбома — "
@@ -369,6 +407,17 @@ def _copy_other_files(job: _Job, root: Path, album: AlbumFolder, plan: _Plan) ->
                     )
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, destination)
+
+
+def _taken_by_cover(
+    inside: PurePosixPath, source: PurePosixPath, cover: CandidateCover | None
+) -> bool:
+    """Файл в корне папки альбома носит имя `cover.jpg` или стал выбранной обложкой."""
+    if len(inside.parts) != 1:
+        return False
+    return inside.name.casefold() == COVER_FILE or (
+        cover is not None and source.as_posix() == cover.path
+    )
 
 
 def _disc_folder(path: PurePosixPath, album: AlbumFolder) -> str | None:
@@ -443,7 +492,8 @@ def _register(job: _Job, plan: _Plan, built: _Built, musicbrainz_id: str | None)
             disc_total=len({track.disc_number for track in chosen.tracks}),
             musicbrainz_release_id=candidate.musicbrainz_release_id,
             path=path,
-            has_cover=False,
+            has_cover=bool(built.cover),
+            cover_embedded=built.cover_embedded,
             added_by=candidate.finished_by,
         )
         _tracks(album, artist, plan, built)
@@ -459,6 +509,8 @@ def _register(job: _Job, plan: _Plan, built: _Built, musicbrainz_id: str | None)
                 "path": path,
                 "backup": candidate.backup_path,
                 "image_cut": built.image_cut,
+                "cover": built.cover,
+                "cover_embedded": built.cover_embedded,
                 "duplicate_decision": candidate.duplicate_decision,
                 "candidate": candidate.pk,
             },

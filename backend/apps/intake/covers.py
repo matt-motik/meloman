@@ -7,6 +7,9 @@
 Отмечается так: картинка в корне папки с именем `cover`, `folder` или `front`,
 иначе самая большая в корне, иначе самая большая из тегов, иначе обложка из архива.
 Если отмеченная картинка мельче 500 px, а в архиве обложка есть, берётся она.
+
+При добавлении в коллекцию отмеченная обложка ложится в папку альбома как `cover.jpg`;
+всё, что не JPEG, перекодируется.
 """
 
 import io
@@ -20,7 +23,7 @@ from apps.core.models import ServiceSettings
 from apps.intake.incoming import AlbumFolder
 from apps.intake.issues import Issue, IssueCode, warning
 from apps.intake.models import NO_COVER, Candidate, CandidateCover, CoverSource
-from apps.integrations.coverart import CoverArt
+from apps.integrations.coverart import CoverArt, CoverArtError, download
 
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff"})
 # Имена файлов обложки, лучшее первым.
@@ -28,6 +31,16 @@ FRONT_NAMES = ("cover", "folder", "front")
 # Картинка мельче этого по длинной стороне для обложки мала.
 MIN_SIDE = 500
 PREVIEW_SIDE = 500
+# Имя обложки в папке альбома.
+COVER_FILE = "cover.jpg"
+# Обложка в тегах треков не больше этого по длинной стороне: иначе каждый трек
+# тащит на себе картинку в несколько мегабайт.
+EMBED_SIDE = 1000
+JPEG_QUALITY = 95
+
+
+class CoverError(Exception):
+    """Обложку не удалось получить или обработать; сообщение — для человека."""
 
 
 def find_folder_covers(root: Path, album: AlbumFolder) -> list[CandidateCover]:
@@ -155,6 +168,73 @@ def preview_jpeg(cover: CandidateCover) -> bytes | None:
     except OSError, AudioReadError:
         return None
     return out.getvalue()
+
+
+def cover_jpeg(cover: CandidateCover, root: Path) -> bytes:
+    """JPEG выбранной обложки: JPEG остаётся как есть, остальное перекодируется.
+
+    Args:
+        cover: Выбранный вариант.
+        root: Папка, где лежат исходные файлы кандидата: Incoming или бэкап.
+
+    Returns:
+        Байты JPEG.
+
+    Raises:
+        CoverError: Cover Art Archive не отдал картинку или она не открывается.
+        AudioReadError: Трек с картинкой в тегах не читается.
+        OSError: Файла с картинкой нет.
+    """
+    data = _original(cover, root)
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format == "JPEG":
+                return data
+            out = io.BytesIO()
+            image.convert("RGB").save(out, "JPEG", quality=JPEG_QUALITY)
+    except OSError as e:
+        name = cover.path or "Cover Art Archive"
+        raise CoverError(f"Обложка «{name}» не открывается как картинка — выберите другую.") from e
+    return out.getvalue()
+
+
+def embedded_copy(jpeg: bytes) -> bytes:
+    """Копия обложки для записи в теги треков: JPEG не больше 1000 px по длинной стороне.
+
+    Картинку, которая и так не больше, не трогают: каждое сжатие портит её.
+
+    Args:
+        jpeg: Обложка из `cover_jpeg`.
+
+    Returns:
+        Байты JPEG.
+
+    Raises:
+        CoverError: Картинку не удалось уменьшить.
+    """
+    try:
+        with Image.open(io.BytesIO(jpeg)) as image:
+            if max(image.size) <= EMBED_SIDE:
+                return jpeg
+            image.thumbnail((EMBED_SIDE, EMBED_SIDE))
+            out = io.BytesIO()
+            image.convert("RGB").save(out, "JPEG", quality=JPEG_QUALITY)
+    except OSError as e:
+        raise CoverError(f"Не удалось уменьшить обложку для записи в файлы: {e}") from e
+    return out.getvalue()
+
+
+def _original(cover: CandidateCover, root: Path) -> bytes:
+    """Картинка как она есть: в файле, в тегах трека или в архиве."""
+    if cover.source == CoverSource.COVERARTARCHIVE:
+        try:
+            return download(cover.url)
+        except CoverArtError as e:
+            raise CoverError(f"{e} Выберите другую обложку или подтвердите позже.") from e
+    if cover.source == CoverSource.EMBEDDED:
+        # Если картинки в файле уже нет, дальше она просто не откроется.
+        return read_picture(root / cover.path) or b""
+    return (root / cover.path).read_bytes()
 
 
 def _mark(candidate: Candidate) -> str:

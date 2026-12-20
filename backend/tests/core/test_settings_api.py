@@ -67,6 +67,18 @@ def test_change_applies_without_restart(owner_api):
     assert fresh.lms_url == "http://nas.local:9000"
 
 
+def test_embed_cover_is_off_until_owner_turns_it_on(owner_api):
+    assert owner_api.get(SETTINGS).json()["embed_cover"] is False
+
+    response = owner_api.patch(SETTINGS, {"embed_cover": True}, format="json")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["embed_cover"] is True
+    assert ServiceSettings.load().embed_cover is True
+    entry = JournalEntry.objects.get(action=JournalAction.UPDATE)
+    assert entry.details == {"before": {"embed_cover": False}, "after": {"embed_cover": True}}
+
+
 def test_quality_accepted_in_folder_template(owner_api):
     template = "{artist}/{album} [{quality}]/{track:02} - {title}"
 

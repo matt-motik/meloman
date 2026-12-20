@@ -37,10 +37,12 @@ def incoming(tmp_path):
     return tmp_path
 
 
-def flac(root, path, *, seconds=10.0, bits=16, sample_rate=44_100, **tags):
+def flac(root, path, *, seconds=10.0, bits=16, sample_rate=44_100, picture=False, **tags):
     file = root / path
     file.parent.mkdir(parents=True, exist_ok=True)
-    return make_flac(file, tags, seconds=seconds, bits=bits, sample_rate=sample_rate)
+    return make_flac(
+        file, tags, seconds=seconds, bits=bits, sample_rate=sample_rate, picture=picture
+    )
 
 
 def cue(root, path, text, encoding="utf-8"):

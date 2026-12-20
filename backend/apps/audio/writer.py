@@ -6,12 +6,15 @@
 (громкость, идентификаторы MusicBrainz трека и записи, ISRC, текст песни, композитор,
 данные для бесшовного воспроизведения AAC). Всё остальное пишется из значений,
 которые выбрал человек. Текстовые теги из белого списка заодно избавляются
-от кракозябр: кодировка определяется один раз по всем тегам файла.
+от кракозябр: кодировка определяется один раз по всем тегам файла. Обложка в файле
+тоже одна: старые картинки уходят, а вместо них пишется выбранная — или никакой.
 
 Названия тегов в каждом семействе форматов сведены в `TAG_NAMES` и совпадают с теми,
 что читает `apps.audio.tags`: записанное читается обратно под тем же ключом.
 """
 
+import base64
+import io
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,22 +22,23 @@ from typing import Any
 
 import mutagen
 from mutagen.aiff import AIFF
-from mutagen.apev2 import TEXT, APEValue
+from mutagen.apev2 import BINARY, TEXT, APEValue
 from mutagen.apev2 import delete as delete_ape
 from mutagen.dsdiff import DSDIFF
 from mutagen.dsf import DSF
-from mutagen.flac import FLAC
-from mutagen.id3 import TXXX, Encoding, Frame, Frames
+from mutagen.flac import FLAC, Picture
+from mutagen.id3 import APIC, TXXX, Encoding, Frame, Frames
 from mutagen.monkeysaudio import MonkeysAudio
 from mutagen.mp3 import MP3
-from mutagen.mp4 import AtomDataType, MP4FreeForm
+from mutagen.mp4 import AtomDataType, MP4Cover, MP4FreeForm
 from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
 from mutagen.wave import WAVE
 from mutagen.wavpack import WavPack
+from PIL import Image
 
 from apps.audio.encoding import detect_mojibake, fix
-from apps.audio.tags import MP4_FREEFORM, AudioReadError, open_audio, raw_tags
+from apps.audio.tags import FRONT_COVER, MP4_FREEFORM, AudioReadError, open_audio, raw_tags
 
 
 class TagWriteError(Exception):
@@ -172,6 +176,7 @@ class TagValues:
         label: Лейбл.
         catalog_number: Каталожный номер.
         musicbrainz_album_id: Id релиза в MusicBrainz.
+        picture: JPEG, который пишется лицевой обложкой; None — картинок в файле нет.
     """
 
     artist: str
@@ -190,6 +195,7 @@ class TagValues:
     label: str
     catalog_number: str
     musicbrainz_album_id: str
+    picture: bytes | None = None
 
 
 def write_tags(path: Path, values: TagValues) -> None:
@@ -197,8 +203,9 @@ def write_tags(path: Path, values: TagValues) -> None:
 
     Формат определяется по содержимому файла, а не по расширению. Из MP3 заодно
     уходят ID3v1 и APEv2: в них кракозябры встречаются чаще всего. Встроенные
-    обложки тоже удаляются. Если теги файла записаны в неверной кодировке, оставляемый
-    текст (композитор, текст песни) исправляется, а в ID3 пишется в UTF-8.
+    обложки тоже удаляются, а если у значений есть `picture`, вместо них пишется она.
+    Если теги файла записаны в неверной кодировке, оставляемый текст (композитор,
+    текст песни) исправляется, а в ID3 пишется в UTF-8.
 
     Args:
         path: Файл; меняется на месте.
@@ -215,13 +222,13 @@ def write_tags(path: Path, values: TagValues) -> None:
     try:
         encoding = _detect_encoding(audio)
         if isinstance(audio, (FLAC, OggVorbis, OggOpus)):
-            _write_vorbis(audio, fields, encoding)
+            _write_vorbis(audio, fields, encoding, values.picture)
         elif isinstance(audio, (MP3, WAVE, AIFF, DSF, DSDIFF)):
-            _write_id3(audio, fields, encoding)
+            _write_id3(audio, fields, encoding, values.picture)
         elif isinstance(audio, (MonkeysAudio, WavPack)):
-            _write_apev2(audio, fields, encoding)
+            _write_apev2(audio, fields, encoding, values.picture)
         else:
-            _write_mp4(audio, fields, encoding)
+            _write_mp4(audio, fields, encoding, values.picture)
     except (mutagen.MutagenError, OSError) as e:
         raise TagWriteError(f"Не удалось записать теги в «{path.name}»: {e}") from e
 
@@ -285,7 +292,10 @@ def _tags_of(audio: mutagen.FileType) -> Any:
 
 
 def _write_vorbis(
-    audio: FLAC | OggVorbis | OggOpus, fields: dict[str, str], encoding: str | None
+    audio: FLAC | OggVorbis | OggOpus,
+    fields: dict[str, str],
+    encoding: str | None,
+    picture: bytes | None,
 ) -> None:
     tags = _tags_of(audio)
     # Ключи Vorbis mutagen отдаёт в нижнем регистре, а значения списком.
@@ -302,11 +312,21 @@ def _write_vorbis(
     if isinstance(audio, FLAC):
         # В FLAC обложки лежат отдельными блоками, а не в комментариях.
         audio.clear_pictures()
+        if picture:
+            audio.add_picture(_flac_picture(picture))
+    elif picture:
+        # В Ogg и Opus блок обложки FLAC кладут в комментарий, закодировав в base64.
+        tags["METADATA_BLOCK_PICTURE"] = [
+            base64.b64encode(_flac_picture(picture).write()).decode("ascii")
+        ]
     audio.save()
 
 
 def _write_id3(
-    audio: MP3 | WAVE | AIFF | DSF | DSDIFF, fields: dict[str, str], encoding: str | None
+    audio: MP3 | WAVE | AIFF | DSF | DSDIFF,
+    fields: dict[str, str],
+    encoding: str | None,
+    picture: bytes | None,
 ) -> None:
     tags = _tags_of(audio)
     kept = [
@@ -321,6 +341,8 @@ def _write_id3(
         tags.add(frame)
     for key, text in _joined_totals(fields).items():
         tags.add(_id3_frame(TAG_NAMES[key].id3, text))
+    if picture:
+        tags.add(APIC(encoding=Encoding.UTF8, mime="image/jpeg", type=FRONT_COVER, data=picture))
     if isinstance(audio, MP3):
         # APEv2 лежит в хвосте файла отдельно от ID3, и при сохранении mutagen его не трогает.
         delete_ape(audio.filename)
@@ -329,7 +351,9 @@ def _write_id3(
         audio.save(v2_version=4)
 
 
-def _write_mp4(audio: mutagen.FileType, fields: dict[str, str], encoding: str | None) -> None:
+def _write_mp4(
+    audio: mutagen.FileType, fields: dict[str, str], encoding: str | None, picture: bytes | None
+) -> None:
     tags = _tags_of(audio)
     # Свободные атомы (идентификаторы, громкость, iTunSMPB) — байты, их переписывать не нужно.
     kept = {
@@ -350,11 +374,16 @@ def _write_mp4(audio: mutagen.FileType, fields: dict[str, str], encoding: str | 
             tags[atom] = [MP4FreeForm(text.encode("utf-8"), AtomDataType.UTF8)]
         else:
             tags[atom] = [text]
+    if picture:
+        tags["covr"] = [MP4Cover(picture, imageformat=MP4Cover.FORMAT_JPEG)]
     audio.save()
 
 
 def _write_apev2(
-    audio: MonkeysAudio | WavPack, fields: dict[str, str], encoding: str | None
+    audio: MonkeysAudio | WavPack,
+    fields: dict[str, str],
+    encoding: str | None,
+    picture: bytes | None,
 ) -> None:
     tags = _tags_of(audio)
     kept = {
@@ -366,6 +395,9 @@ def _write_apev2(
     tags.update(kept)
     for key, text in _joined_totals(fields).items():
         tags[TAG_NAMES[key].apev2] = text
+    if picture:
+        # Значение — имя файла, нулевой байт и сама картинка.
+        tags["Cover Art (Front)"] = APEValue(b"cover.jpg\x00" + picture, BINARY)
     audio.save()
 
 
@@ -374,6 +406,18 @@ def _repair_ape(value: Any, encoding: str | None) -> Any:
         return value
     # Несколько значений APEv2 хранит через нулевой байт.
     return APEValue("\x00".join(_repair(text, encoding) for text in value), TEXT)
+
+
+def _flac_picture(jpeg: bytes) -> Picture:
+    """Блок картинки FLAC; в Ogg и Opus он тот же."""
+    with Image.open(io.BytesIO(jpeg)) as image:
+        width, height = image.size
+    picture = Picture()
+    picture.type = FRONT_COVER
+    picture.mime = "image/jpeg"
+    picture.width, picture.height, picture.depth = width, height, 24
+    picture.data = jpeg
+    return picture
 
 
 def _as_utf8(frame: Any, encoding: str | None) -> Any:

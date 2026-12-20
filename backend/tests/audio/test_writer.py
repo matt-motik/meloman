@@ -1,15 +1,16 @@
+import base64
 import errno
 from dataclasses import replace
 
 import mutagen
 import pytest
 from mutagen.apev2 import BINARY, APENoHeaderError, APEv2, APEValue
-from mutagen.flac import FLAC
+from mutagen.flac import FLAC, Picture
 from mutagen.id3 import ID3, Encoding
 from mutagen.mp3 import MP3
-from mutagen.mp4 import MP4Cover, MP4FreeForm, MP4Tags
+from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm, MP4Tags
 
-from apps.audio.tags import read_audio
+from apps.audio.tags import read_audio, read_picture
 from apps.audio.writer import TagValues, TagWriteError, write_tags
 from tests.audio_files import (
     add_apev2,
@@ -21,6 +22,7 @@ from tests.audio_files import (
     make_wav,
 )
 from tests.audio_files import write_tags as put_tags
+from tests.images import image_bytes
 
 VALUES = TagValues(
     artist="Хелависа",
@@ -93,6 +95,7 @@ COMPOSERS = ["Хелависа", "Иван Кирилов"]
 LYRICS = "Жила-была девочка\r\nНа краю села"
 MOJIBAKE = "Мельница".encode("cp1251").decode("latin-1")
 JPEG = b"\xff\xd8\xff"
+COVER = image_bytes(40, 30)
 SMPB = b" 00000000 00000840 000001CA 0000000000A6D9AC"
 
 
@@ -431,6 +434,70 @@ class TestWriteTags:
         write_tags(path, VALUES)
 
         assert read_audio(path).tags == WRITTEN
+
+
+class TestPicture:
+    def test_new_cover_replaces_old_pictures(self, kind, make):
+        path = make(kind, DIRTY[FAMILY[kind]]())
+
+        write_tags(path, replace(VALUES, picture=COVER))
+
+        audio = read_audio(path)
+        assert read_picture(path) == COVER
+        assert audio.has_picture
+        # Остальные теги пишутся как всегда.
+        assert audio.tags == WRITTEN | kept_tags(kind)
+
+    def test_no_picture_in_values_leaves_none(self, kind, make):
+        path = make(kind, DIRTY[FAMILY[kind]]())
+
+        write_tags(path, replace(VALUES, picture=None))
+
+        assert read_picture(path) is None
+
+    def test_flac_block_knows_the_size(self, make):
+        path = make("flac")
+
+        write_tags(path, replace(VALUES, picture=COVER))
+
+        (block,) = FLAC(path).pictures
+        assert (block.type, block.mime, block.width, block.height) == (3, "image/jpeg", 40, 30)
+
+    @pytest.mark.parametrize("kind", ["ogg", "opus"])
+    def test_ogg_keeps_a_flac_block_in_base64(self, kind, make):
+        path = make(kind)
+
+        write_tags(path, replace(VALUES, picture=COVER))
+
+        (text,) = mutagen.File(path).tags["metadata_block_picture"]
+        block = Picture(base64.b64decode(text))
+        assert (block.type, block.mime, block.width, block.height) == (3, "image/jpeg", 40, 30)
+        assert block.data == COVER
+
+    def test_id3_front_cover(self, make):
+        path = make("mp3")
+
+        write_tags(path, replace(VALUES, picture=COVER))
+
+        (frame,) = ID3(path).getall("APIC")
+        assert (frame.type, frame.mime, frame.data) == (3, "image/jpeg", COVER)
+
+    def test_mp4_cover_is_jpeg(self, make):
+        path = make("aac")
+
+        write_tags(path, replace(VALUES, picture=COVER))
+
+        (cover,) = MP4(path)["covr"]
+        assert cover.imageformat == MP4Cover.FORMAT_JPEG
+
+    def test_apev2_front_cover(self, make):
+        path = make("ape")
+
+        write_tags(path, replace(VALUES, picture=COVER))
+
+        tags = mutagen.File(path).tags
+        assert tags is not None
+        assert tags["Cover Art (Front)"].value == b"cover.jpg\x00" + COVER
 
 
 class TestVorbis:

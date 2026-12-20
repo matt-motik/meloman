@@ -254,6 +254,7 @@ class Album(TimeStampedModel):
     musicbrainz_release_id = models.UUIDField("MusicBrainz ID релиза", null=True, blank=True)
     path = models.CharField("папка", max_length=1000, unique=True)
     has_cover = models.BooleanField("есть обложка", default=False)
+    cover_embedded = models.BooleanField("обложка в файлах", default=False)
     added_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="кто добавил",

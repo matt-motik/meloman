@@ -1,5 +1,6 @@
 import errno
 import hashlib
+import io
 import logging
 import shutil
 import subprocess
@@ -12,9 +13,10 @@ from celery.exceptions import Retry, SoftTimeLimitExceeded
 from django.core.cache import cache
 from django.db import IntegrityError
 from django.utils import timezone
+from PIL import Image
 
 from apps.audio.split import SplitError
-from apps.audio.tags import read_audio
+from apps.audio.tags import read_audio, read_picture
 from apps.audio.writer import TagWriteError
 from apps.audit.models import JournalAction, JournalEntry
 from apps.catalog import tasks as lms_tasks
@@ -24,12 +26,24 @@ from apps.core.models import ServiceSettings
 from apps.intake import adding, tasks, workflow
 from apps.intake.incoming import find_album
 from apps.intake.issues import IssueCode
-from apps.intake.models import Candidate, CandidateStatus, CandidateTrack
+from apps.intake.models import (
+    Candidate,
+    CandidateCover,
+    CandidateStatus,
+    CandidateTrack,
+    CoverSource,
+)
 from apps.intake.selection import ArtistChoice, Selection, save_selection
 from apps.intake.workflow import accept, take
 from apps.integrations.musicbrainz import MusicBrainzError, ReleaseDetails
 from apps.users.roles import Role
-from tests.factories import AlbumFactory, ArtistAliasFactory, ArtistFactory
+from tests.factories import (
+    AlbumFactory,
+    ArtistAliasFactory,
+    ArtistFactory,
+    CandidateCoverFactory,
+)
+from tests.images import image_bytes
 from tests.intake.test_analysis import DEMO_CUE, cue, flac, run
 
 pytestmark = pytest.mark.django_db
@@ -89,8 +103,8 @@ def put_image(folders, folder, image):
     cue(folders.incoming, f"{folder}/CDImage.cue", IMAGE_CUE, "cp1251")
 
 
-def put_tracks(folders, folder, titles=("Help!", "The Night Before"), **tags):
-    """Альбом «файл на трек»: теги есть, звука нет."""
+def put_tracks(folders, folder, titles=("Help!", "The Night Before"), picture=False, **tags):
+    """Альбом «файл на трек»: теги есть, звука нет; `picture` — байты обложки в тегах."""
     for number, title in enumerate(titles, 1):
         tags_of_track = {
             "ARTIST": "The Beatles",
@@ -100,7 +114,17 @@ def put_tracks(folders, folder, titles=("Help!", "The Night Before"), **tags):
             "TRACKNUMBER": str(number),
             **tags,
         }
-        flac(folders.incoming, str(Path(folder, f"{number:02} - {title}.flac")), **tags_of_track)
+        file = str(Path(folder, f"{number:02} - {title}.flac"))
+        flac(folders.incoming, file, picture=picture, **tags_of_track)
+
+
+def put_picture(folders, path, width, height, kind="JPEG"):
+    """Картинка в Incoming; возвращает её байты."""
+    file = folders.incoming / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    data = image_bytes(width, height, kind)
+    file.write_bytes(data)
+    return data
 
 
 def touch(root, *paths, text="x"):
@@ -207,7 +231,7 @@ class TestDemoAlbum:
         album = Album.objects.get()
         assert (album.artist, album.title, album.year) == (beatles, "Помощь!", 1965)
         assert (album.genre, album.quality, album.disc_total) == ("Британский рок", "FLAC 16-44", 1)
-        assert (album.path, album.has_cover) == (HELP_RU, False)
+        assert (album.path, album.has_cover, album.cover_embedded) == (HELP_RU, False, False)
         assert album.added_by == anna
         first_row, second_row = Track.objects.order_by("track_number")
         assert (first_row.title, first_row.disc_number, first_row.track_number) == ("Вчера", 1, 1)
@@ -262,6 +286,8 @@ class TestDemoAlbum:
             "path": HELP_RU,
             "backup": f"{timezone.localdate():%Y-%m-%d}/{candidate.pk}",
             "image_cut": True,
+            "cover": "",
+            "cover_embedded": False,
             "duplicate_decision": "",
             "candidate": candidate.pk,
         }
@@ -336,6 +362,7 @@ class TestOtherFiles:
             "Help!/Scans/@eaDir/front.jpg/SYNOPHOTO_THUMB.jpg",
             "Help!/rip.log",
             "Help!/notes.txt",
+            # Имя cover.jpg в корне занимает обложка, а без неё такого файла нет.
             "Help!/cover.JPG",
             # Эти файлы после нарезки и новых тегов врут или не нужны.
             "Help!/Help!.cue",
@@ -358,7 +385,6 @@ class TestOtherFiles:
             f"{HELP}/01 - Help!.flac",
             f"{HELP}/02 - The Night Before.flac",
             f"{HELP}/Scans/front.jpg",
-            f"{HELP}/cover.JPG",
             f"{HELP}/notes.txt",
             f"{HELP}/rip.log",
         ]
@@ -389,6 +415,205 @@ class TestOtherFiles:
 
         assert_rolled_back(folders, candidate, before, "«Help!/CD1/rip.log» совпал по имени")
         assert tree(folders.collection) == []
+
+
+def choose_cover(candidate, key):
+    """Отмечает вариант обложки так, как это сделал бы человек."""
+    chosen = next(cover for cover in candidate.covers.all() if cover.key == key)
+    candidate.covers.update(is_selected=False)
+    CandidateCover.objects.filter(pk=chosen.pk).update(is_selected=True)
+
+
+def picture_of(data):
+    """Формат и размер картинки по её байтам."""
+    with Image.open(io.BytesIO(data)) as image:
+        return image.format, image.size
+
+
+class TestCover:
+    ARCHIVE_IMAGE = "https://coverartarchive.org/release/x/1-1200.jpg"
+    TRACKS = [f"{HELP}/01 - Help!.flac", f"{HELP}/02 - The Night Before.flac"]
+
+    def add(self, anna, choice=None):
+        candidate = adding_candidate(anna, "Help!", ArtistFactory.create(name="The Beatles"))
+        if choice:
+            choose_cover(candidate, choice)
+        adding.add_candidate(candidate.pk)
+        return candidate
+
+    def archive_cover(self, candidate):
+        CandidateCoverFactory.create(
+            candidate=candidate,
+            source=CoverSource.COVERARTARCHIVE,
+            path="",
+            url=self.ARCHIVE_IMAGE,
+        )
+        choose_cover(candidate, "coverartarchive")
+
+    def test_root_jpeg_becomes_the_cover(self, folders, anna):
+        put_tracks(folders, "Help!")
+        front = put_picture(folders, "Help!/folder.jpg", 600, 600)
+
+        self.add(anna)
+
+        # Картинка не лежит дважды: она сама стала обложкой.
+        assert tree(folders.collection) == [*self.TRACKS, f"{HELP}/cover.jpg"]
+        assert (folders.collection / HELP / "cover.jpg").read_bytes() == front
+        album = Album.objects.get()
+        assert (album.has_cover, album.cover_embedded) == (True, False)
+        (entry,) = entries(JournalAction.CREATE, object_id=album.pk)
+        assert (entry.details["cover"], entry.details["cover_embedded"]) == ("folder", False)
+
+    def test_root_png_is_converted_and_not_copied(self, folders, anna):
+        put_tracks(folders, "Help!")
+        put_picture(folders, "Help!/front.png", 600, 500, kind="PNG")
+
+        self.add(anna)
+
+        assert tree(folders.collection) == [*self.TRACKS, f"{HELP}/cover.jpg"]
+        cover = (folders.collection / HELP / "cover.jpg").read_bytes()
+        assert picture_of(cover) == ("JPEG", (600, 500))
+
+    def test_scans_image_stays_and_cover_is_its_copy(self, folders, anna):
+        put_tracks(folders, "Help!")
+        back = put_picture(folders, "Help!/Scans/back.jpg", 600, 600)
+
+        self.add(anna, "folder:Help!/Scans/back.jpg")
+
+        assert tree(folders.collection) == [
+            *self.TRACKS,
+            f"{HELP}/Scans/back.jpg",
+            f"{HELP}/cover.jpg",
+        ]
+        assert (folders.collection / HELP / "cover.jpg").read_bytes() == back
+        assert (folders.collection / HELP / "Scans/back.jpg").read_bytes() == back
+
+    def test_other_image_with_the_cover_name_is_not_copied(self, folders, anna):
+        put_tracks(folders, "Help!")
+        put_picture(folders, "Help!/Cover.JPG", 700, 700)
+        back = put_picture(folders, "Help!/Scans/back.jpg", 600, 600)
+
+        self.add(anna, "folder:Help!/Scans/back.jpg")
+
+        assert tree(folders.collection) == [
+            *self.TRACKS,
+            f"{HELP}/Scans/back.jpg",
+            f"{HELP}/cover.jpg",
+        ]
+        assert (folders.collection / HELP / "cover.jpg").read_bytes() == back
+
+    def test_picture_from_tags(self, folders, anna):
+        original = image_bytes(600, 600)
+        put_tracks(folders, "Help!", picture=original)
+
+        self.add(anna)
+
+        assert tree(folders.collection) == [*self.TRACKS, f"{HELP}/cover.jpg"]
+        assert (folders.collection / HELP / "cover.jpg").read_bytes() == original
+        (entry,) = entries(JournalAction.CREATE)
+        assert entry.details["cover"] == "embedded"
+
+    def test_archive_image_is_downloaded(self, folders, anna, coverart):
+        put_tracks(folders, "Help!")
+        original = image_bytes(1200, 1200)
+        route = coverart.get(url=self.ARCHIVE_IMAGE).respond(content=original)
+        candidate = adding_candidate(anna, "Help!", ArtistFactory.create(name="The Beatles"))
+        self.archive_cover(candidate)
+
+        adding.add_candidate(candidate.pk)
+
+        assert route.called
+        assert tree(folders.collection) == [*self.TRACKS, f"{HELP}/cover.jpg"]
+        assert (folders.collection / HELP / "cover.jpg").read_bytes() == original
+        (entry,) = entries(JournalAction.CREATE)
+        assert entry.details["cover"] == "coverartarchive"
+
+    def test_unavailable_archive_rolls_back(self, folders, anna, coverart):
+        put_tracks(folders, "Help!")
+        touch(folders.incoming, "Help!/rip.log")
+        coverart.get(url=self.ARCHIVE_IMAGE).respond(503)
+        candidate = adding_candidate(anna, "Help!", ArtistFactory.create(name="The Beatles"))
+        self.archive_cover(candidate)
+        before = snapshot(folders.incoming)
+
+        adding.add_candidate(candidate.pk)
+
+        assert_rolled_back(
+            folders,
+            candidate,
+            before,
+            "Cover Art Archive ответил ошибкой 503. Выберите другую обложку или подтвердите позже.",
+        )
+        assert tree(folders.collection) == []
+        assert not Album.objects.exists()
+
+    def test_no_cover_chosen_leaves_images_as_they_are(self, folders, anna):
+        put_tracks(folders, "Help!")
+        put_picture(folders, "Help!/front.jpg", 600, 600)
+        candidate = adding_candidate(anna, "Help!", ArtistFactory.create(name="The Beatles"))
+        candidate.covers.update(is_selected=False)
+
+        adding.add_candidate(candidate.pk)
+
+        assert tree(folders.collection) == [*self.TRACKS, f"{HELP}/front.jpg"]
+        album = Album.objects.get()
+        assert (album.has_cover, album.cover_embedded) == (False, False)
+        (entry,) = entries(JournalAction.CREATE)
+        assert (entry.details["cover"], entry.details["cover_embedded"]) == ("", False)
+
+    def test_no_cover_chosen_leaves_no_cover_file(self, folders, anna):
+        put_tracks(folders, "Help!")
+        put_picture(folders, "Help!/Cover.jpg", 600, 600)
+        candidate = adding_candidate(anna, "Help!", ArtistFactory.create(name="The Beatles"))
+        candidate.covers.update(is_selected=False)
+
+        adding.add_candidate(candidate.pk)
+
+        assert tree(folders.collection) == self.TRACKS
+        assert Album.objects.get().has_cover is False
+
+    def test_pictures_are_removed_from_tracks_by_default(self, folders, anna):
+        put_tracks(folders, "Help!", picture=image_bytes(300, 300, color=(1, 2, 3)))
+        put_picture(folders, "Help!/cover.jpg", 600, 600)
+
+        self.add(anna)
+
+        for track in self.TRACKS:
+            assert not read_audio(folders.collection / track).has_picture
+        assert Album.objects.get().cover_embedded is False
+
+    def test_cover_is_written_into_every_track(self, folders, anna):
+        service = ServiceSettings.load()
+        service.embed_cover = True
+        service.save()
+        put_tracks(folders, "Help!", picture=image_bytes(300, 300, color=(1, 2, 3)))
+        big = put_picture(folders, "Help!/cover.jpg", 1500, 1200)
+
+        self.add(anna)
+
+        # Файл обложки остаётся в полном размере, а в треки идёт копия поменьше.
+        assert (folders.collection / HELP / "cover.jpg").read_bytes() == big
+        for track in self.TRACKS:
+            data = read_picture(folders.collection / track)
+            assert picture_of(data) == ("JPEG", (1000, 800))
+        album = Album.objects.get()
+        assert (album.has_cover, album.cover_embedded) == (True, True)
+        (entry,) = entries(JournalAction.CREATE)
+        assert (entry.details["cover"], entry.details["cover_embedded"]) == ("folder", True)
+
+    def test_nothing_to_write_without_a_cover(self, folders, anna):
+        service = ServiceSettings.load()
+        service.embed_cover = True
+        service.save()
+        put_tracks(folders, "Help!", picture=image_bytes(300, 300))
+        candidate = adding_candidate(anna, "Help!", ArtistFactory.create(name="The Beatles"))
+        candidate.covers.update(is_selected=False)
+
+        adding.add_candidate(candidate.pk)
+
+        for track in self.TRACKS:
+            assert not read_audio(folders.collection / track).has_picture
+        assert Album.objects.get().cover_embedded is False
 
 
 class TestDiscs:

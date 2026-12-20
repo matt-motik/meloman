@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from apps.integrations.coverart import CoverArt, CoverArtError, front_cover
+from apps.integrations.coverart import CoverArt, CoverArtError, download, front_cover
 from tests.conftest import coverart_json
 
 RELEASE = "1d78017f-eeca-45ab-9bf2-681b67dfd464"
@@ -83,3 +83,34 @@ def test_disabled_musicbrainz_means_no_request(coverart, settings):
 
     assert front_cover(RELEASE) is None
     assert not route.called
+
+
+class TestDownload:
+    URL = f"{ARCHIVE}/1-1200.jpg"
+
+    def test_image_bytes(self, coverart):
+        route = coverart.get(url=self.URL).respond(content=b"image")
+
+        assert download(self.URL) == b"image"
+        assert route.calls.last.request.headers["User-Agent"].startswith("Meloman/")
+
+    def test_redirect_is_followed(self, coverart):
+        coverart.get(url=self.URL).respond(
+            307, headers={"Location": "https://archive.test/1-1200.jpg"}
+        )
+        coverart.get(url="https://archive.test/1-1200.jpg").respond(content=b"image")
+
+        assert download(self.URL) == b"image"
+
+    @pytest.mark.parametrize("status", [404, 503])
+    def test_error_status(self, coverart, status):
+        coverart.get(url=self.URL).respond(status)
+
+        with pytest.raises(CoverArtError, match=f"ошибкой {status}"):
+            download(self.URL)
+
+    def test_no_connection(self, coverart):
+        coverart.get(url=self.URL).mock(side_effect=httpx.ConnectTimeout("slow"))
+
+        with pytest.raises(CoverArtError, match=r"нет связи \(ConnectTimeout\)"):
+            download(self.URL)
