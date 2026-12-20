@@ -311,7 +311,11 @@ class TestCard:
             (1, [first.pk, last.pk]),
             (2, [second.pk]),
         ]
-        assert discs[0]["tracks"][0] == {
+        track = discs[0]["tracks"][0]
+        assert track.pop("audio_url").startswith(
+            f"http://testserver/api/v1/tracks/{first.pk}/audio/?sign="
+        )
+        assert track == {
             "id": first.pk,
             "track_number": 1,
             "title": "Back in the U.S.S.R.",
@@ -321,6 +325,7 @@ class TestCard:
             "duration": "2:43",
             "format": "flac",
             "quality": "FLAC 24-96",
+            "playable": True,
         }
 
     def test_album_without_tracks_and_author(self, api):

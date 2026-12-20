@@ -1,6 +1,12 @@
-"""Общие части описания API: ответ с текстом, ошибки по полям и стандартный 403."""
+"""Общие части описания API: ответ с текстом, ошибки по полям, 403 и ссылка на прослушивание."""
 
-from drf_spectacular.utils import OpenApiExample, OpenApiResponse, inline_serializer
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import (
+    OpenApiExample,
+    OpenApiParameter,
+    OpenApiResponse,
+    inline_serializer,
+)
 from rest_framework import serializers
 
 MESSAGE = inline_serializer("Message", {"detail": serializers.CharField()})
@@ -23,3 +29,30 @@ def field_errors(name: str, *fields: str) -> serializers.Serializer[None]:
             for field in fields
         },
     )
+
+
+SIGN = OpenApiParameter(
+    "sign",
+    OpenApiTypes.STR,
+    OpenApiParameter.QUERY,
+    required=True,
+    description="Подпись из `audio_url` карточки трека; в готовой ссылке она уже есть.",
+)
+BAD_LINK = OpenApiResponse(
+    MESSAGE,
+    description=(
+        "Подписи нет, она неверна или просрочена, ссылка выдана на другой трек, пользователя "
+        "заблокировали или у него больше нет права слушать."
+    ),
+    examples=[
+        OpenApiExample(
+            "Ссылка не годится",
+            value={"detail": "Ссылка неверна или устарела — откройте карточку трека заново."},
+        )
+    ],
+)
+NOT_PLAYABLE = OpenApiResponse(
+    MESSAGE,
+    description="Браузер этот формат не играет; у такого трека `audio_url` пустой.",
+    examples=[OpenApiExample("Не играет", value={"detail": "Формат DSF браузер не играет."})],
+)

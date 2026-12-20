@@ -6,6 +6,7 @@ from typing import Any, cast, override
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from apps.audio.preview import audio_url
 from apps.catalog.artists import merge_problems
 from apps.catalog.files import layout_problems
 from apps.catalog.models import Album, Artist, ArtistAlias, Track
@@ -61,6 +62,13 @@ class DiscTrackSerializer(serializers.ModelSerializer[Track]):
 
     duration = serializers.CharField(help_text="Длительность для человека: «3:25», «1:02:07».")
     quality = serializers.CharField(help_text="Качество файла: «FLAC 24-96», «DSD64», «MP3 320».")
+    playable = serializers.BooleanField(
+        read_only=True,
+        help_text="Играет ли браузер этот формат: ALAC, AIFF, APE, WavPack и DSD — нет.",
+    )
+    audio_url = serializers.SerializerMethodField(
+        help_text="Ссылка для тега `<audio>`, действует 2 часа. Пусто, если формат не играет."
+    )
 
     class Meta:
         model = Track
@@ -74,7 +82,14 @@ class DiscTrackSerializer(serializers.ModelSerializer[Track]):
             "duration",
             "format",
             "quality",
+            "playable",
+            "audio_url",
         )
+
+    @extend_schema_field(serializers.URLField(allow_null=True))
+    def get_audio_url(self, track: Track) -> str | None:
+        """Ссылка на прослушивание; без запроса в контексте её не построить."""
+        return audio_url(self.context.get("request"), track)
 
 
 class DiscSerializer(serializers.Serializer[Any]):
@@ -114,7 +129,7 @@ class AlbumDetailSerializer(AlbumSerializer):
             {"number": number, "tracks": list(disc_tracks)}
             for number, disc_tracks in groupby(tracks, key=attrgetter("disc_number"))
         ]
-        return list(DiscSerializer(discs, many=True).data)
+        return list(DiscSerializer(discs, many=True, context=self.context).data)
 
 
 class TrackSerializer(DiscTrackSerializer):
@@ -135,6 +150,8 @@ class TrackSerializer(DiscTrackSerializer):
             "duration",
             "format",
             "quality",
+            "playable",
+            "audio_url",
         )
 
 

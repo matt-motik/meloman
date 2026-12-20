@@ -5,6 +5,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.reverse import reverse
 
+from apps.audio.preview import audio_url
 from apps.catalog.models import Album, Artist
 from apps.intake.artists import find_in_dictionary, find_similar_artists
 from apps.intake.chosen import chosen_album
@@ -450,6 +451,13 @@ class CandidateTrackSerializer(serializers.ModelSerializer[CandidateTrack]):
 
     duration = serializers.CharField(help_text="Длительность для человека: «3:25».")
     quality = serializers.CharField(help_text="«FLAC 16-44», «DSD64», «MP3 320».")
+    playable = serializers.BooleanField(
+        read_only=True,
+        help_text="Играет ли браузер этот формат: ALAC, AIFF, APE, WavPack и DSD — нет.",
+    )
+    audio_url = serializers.SerializerMethodField(
+        help_text="Ссылка для тега `<audio>`, действует 2 часа. Пусто, если формат не играет."
+    )
     proposals = ProposalSerializer(many=True, help_text="Варианты названия, исполнителя, жанра.")
 
     class Meta:
@@ -463,10 +471,17 @@ class CandidateTrackSerializer(serializers.ModelSerializer[CandidateTrack]):
             "duration",
             "format",
             "quality",
+            "playable",
+            "audio_url",
             "cue_start_ms",
             "cue_end_ms",
             "proposals",
         )
+
+    @extend_schema_field(serializers.URLField(allow_null=True))
+    def get_audio_url(self, track: CandidateTrack) -> str | None:
+        """Ссылка на прослушивание; без запроса в контексте её не построить."""
+        return audio_url(self.context.get("request"), track)
 
 
 class ReleaseVariantSerializer(serializers.Serializer[Any]):

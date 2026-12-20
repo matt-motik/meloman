@@ -44,6 +44,11 @@ class TestList:
 
         data = results(api.get(TRACKS))
 
+        assert (
+            data[0]
+            .pop("audio_url")
+            .startswith(f"http://testserver/api/v1/tracks/{track.pk}/audio/?sign=")
+        )
         assert data == [
             {
                 "id": track.pk,
@@ -65,6 +70,7 @@ class TestList:
                 "duration": "1:02:07",
                 "format": "flac",
                 "quality": "FLAC 24-96",
+                "playable": True,
             }
         ]
 

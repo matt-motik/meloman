@@ -17,10 +17,12 @@ from drf_spectacular.utils import (
 )
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audio.preview import audio_response, check_sign
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.catalog.artists import artist_album_ids, merge_artists, rename_artist
@@ -53,7 +55,7 @@ from apps.catalog.trash import (
     trash_contents,
 )
 from apps.core.models import ServiceSettings
-from apps.core.openapi import forbidden
+from apps.core.openapi import BAD_LINK, NOT_PLAYABLE, SIGN, forbidden
 from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake.covers import COVER_FILE
 from apps.users.models import User
@@ -491,6 +493,37 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
     def perform_update(self, serializer: serializers.BaseSerializer[Track]) -> None:
         track = cast(Track, serializer.instance)
         _save_edit(self.request, serializer, track, track.album_id, "Изменён трек")
+
+    @extend_schema(
+        summary="Прослушать трек",
+        description=(
+            "Файл трека для тега `<audio>`. Токен не нужен: ссылку берут из `audio_url` "
+            "карточки трека. Она действует 2 часа и открывает один трек тому, кто получил "
+            "карточку. Если пользователя заблокировали или он потерял право смотреть "
+            "медиатеку, ссылка перестаёт работать — 403."
+        ),
+        parameters=[SIGN],
+        responses={
+            (200, "audio/*"): OpenApiResponse(OpenApiTypes.BINARY, description="Файл трека."),
+            403: BAD_LINK,
+            404: OpenApiResponse(
+                description="Трека нет, его альбом в корзине или файл пропал с диска."
+            ),
+            415: NOT_PLAYABLE,
+        },
+    )
+    @action(
+        detail=True,
+        methods=["get"],
+        authentication_classes=(),
+        permission_classes=(AllowAny,),
+    )
+    def audio(self, request: Request, pk: str) -> FileResponse:
+        """Отдаёт файл трека, если подпись в ссылке верна."""
+        check_sign(request, "track", pk, "catalog.view_track")
+        track = self.get_object()
+        file = Path(ServiceSettings.load().collection_path) / track.path
+        return audio_response(file, track.format)
 
 
 @extend_schema_view(
