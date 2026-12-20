@@ -1,8 +1,9 @@
+from functools import partial
 from pathlib import Path
 from typing import Any, cast, override
 
 from django.db import transaction
-from django.db.models import Count, QuerySet, Value
+from django.db.models import Count, Prefetch, Q, QuerySet, Value
 from django.db.models.functions import Coalesce, Lower, NullIf
 from django.http import FileResponse, Http404
 from drf_spectacular.types import OpenApiTypes
@@ -21,6 +22,7 @@ from rest_framework.views import APIView
 
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
+from apps.catalog.artists import artist_album_ids, rename_artist
 from apps.catalog.filters import AlbumFilter, TrackFilter
 from apps.catalog.genres import known_genres
 from apps.catalog.models import Album, Artist, Track
@@ -28,6 +30,9 @@ from apps.catalog.serializers import (
     AlbumDetailSerializer,
     AlbumSerializer,
     AlbumUpdateSerializer,
+    ArtistDetailSerializer,
+    ArtistSerializer,
+    ArtistWriteSerializer,
     TrackSerializer,
     TrackUpdateSerializer,
     changed_fields,
@@ -38,9 +43,12 @@ from apps.core.permissions import HasPermissions, ModelPermissions
 from apps.intake.covers import COVER_FILE
 
 TAG = "Медиатека"
+ARTISTS_TAG = "Исполнители"
 NO_TOKEN = OpenApiResponse(description="Нет access-токена или он просрочен.")
 NO_VIEW_RIGHT = OpenApiResponse(description="Нет права просматривать медиатеку.")
 NO_EDIT_RIGHT = OpenApiResponse(description="Нет права изменять альбомы и треки.")
+NO_VIEW_ARTISTS = OpenApiResponse(description="Нет права просматривать словарь исполнителей.")
+NO_ARTIST = OpenApiResponse(description="Исполнителя нет или он удалён.")
 EDIT_ERRORS = inline_serializer(
     "EditErrors",
     {"non_field_errors": serializers.ListField(child=serializers.CharField(), required=False)},
@@ -344,3 +352,195 @@ class TrackViewSet(mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Track]
     def perform_update(self, serializer: serializers.BaseSerializer[Track]) -> None:
         track = cast(Track, serializer.instance)
         _save_edit(self.request, serializer, track, track.album_id, "Изменён трек")
+
+
+@extend_schema_view(
+    list=extend_schema(
+        summary="Исполнители словаря",
+        description=(
+            "Исполнители словаря без удалённых. Поиск (`search`) — по имени и псевдонимам; "
+            "несколько слов должны найтись все, каждое в имени или в любом из псевдонимов. "
+            "Сортировка (`ordering`, минус перед именем — по убыванию): `artist_sort` — по "
+            "имени для сортировки, если оно задано («Beatles, The»), иначе по имени; "
+            "`album_count` — по числу альбомов не в корзине; `created_at`. По умолчанию — "
+            "по `artist_sort`. Доступно всем ролям."
+        ),
+        responses={200: ArtistSerializer(many=True), 401: NO_TOKEN, 403: NO_VIEW_ARTISTS},
+    ),
+    retrieve=extend_schema(
+        summary="Карточка исполнителя",
+        description=(
+            "Псевдонимы по алфавиту и альбомы по году и названию — без тех, что в корзине. "
+            "Удалённого исполнителя не отдаёт. Доступно всем ролям."
+        ),
+        responses={
+            200: ArtistDetailSerializer,
+            401: NO_TOKEN,
+            403: NO_VIEW_ARTISTS,
+            404: NO_ARTIST,
+        },
+    ),
+    create=extend_schema(
+        summary="Добавить исполнителя",
+        description=(
+            "Заводит исполнителя в словаре: имя, уточнение для одноимённых («американский "
+            "музыкант») и имя для сортировки («Beatles, The»; пусто — сортировка по имени). "
+            "Нельзя завести второго с тем же именем без учёта регистра и тем же уточнением — "
+            "в том числе среди удалённых. Запись попадает в журнал. Нужна роль «Пополнение» "
+            "или «Редактирование»."
+        ),
+        request=ArtistWriteSerializer,
+        responses={
+            201: ArtistDetailSerializer,
+            400: OpenApiResponse(
+                EDIT_ERRORS,
+                description=(
+                    "Неверное значение поля — ошибка под его именем; такой исполнитель уже "
+                    "есть — в `non_field_errors`."
+                ),
+                examples=[
+                    OpenApiExample(
+                        "Исполнитель уже есть",
+                        value={
+                            "non_field_errors": [
+                                "Исполнитель «AC/DC» уже есть в словаре. "
+                                "Если это другой исполнитель, добавьте уточнение."
+                            ]
+                        },
+                    ),
+                    OpenApiExample(
+                        "Пустое имя", value={"name": ["Это поле не может быть пустым."]}
+                    ),
+                ],
+            ),
+            401: NO_TOKEN,
+            403: OpenApiResponse(description="Нет права добавлять исполнителей."),
+        },
+    ),
+    partial_update=extend_schema(
+        summary="Изменить исполнителя",
+        description=(
+            "Имя, уточнение и имя для сортировки; присылать нужно только изменившиеся поля. "
+            "Нельзя занять имя другого исполнителя: имя без учёта регистра и уточнение "
+            "не должны совпасть. Нельзя и переименовать так, чтобы папка по шаблону оказалась "
+            "занята: она не должна лежать на диске или принадлежать другому альбому. Все "
+            "ошибки такого рода приходят в `non_field_errors`.\n\n"
+            "При смене имени старое написание становится псевдонимом — если не сводится к "
+            "новому имени и им ещё не записан псевдоним. Исполнитель трека, записанный ровно "
+            "старым именем, меняется на новое. Папки альбомов переименуются, а теги "
+            "перепишутся в фоне; то же произойдёт при смене имени для сортировки, но "
+            "папки тогда останутся. Смена только уточнения файлов не касается. База "
+            "меняется сразу, и в ответе уже новые значения. В журнал идёт запись с прежними "
+            "и новыми значениями; если ничего не изменилось, не происходит ничего. "
+            "Нужна роль «Редактирование»."
+        ),
+        request=ArtistWriteSerializer,
+        responses={
+            200: ArtistDetailSerializer,
+            400: OpenApiResponse(
+                EDIT_ERRORS,
+                description=(
+                    "Неверное значение поля — ошибка под его именем; такой исполнитель уже "
+                    "есть или папка альбома занята — в `non_field_errors`."
+                ),
+                examples=[
+                    OpenApiExample(
+                        "Исполнитель уже есть",
+                        value={
+                            "non_field_errors": [
+                                "Исполнитель «AC/DC» уже есть в словаре. "
+                                "Если это другой исполнитель, добавьте уточнение."
+                            ]
+                        },
+                    ),
+                    OpenApiExample(
+                        "Папка занята",
+                        value={
+                            "non_field_errors": ["Папка «The Beatles/1965 - Help!» уже занята."]
+                        },
+                    ),
+                ],
+            ),
+            401: NO_TOKEN,
+            403: OpenApiResponse(description="Нет права изменять исполнителей."),
+            404: NO_ARTIST,
+        },
+    ),
+)
+@extend_schema(tags=[ARTISTS_TAG])
+class ArtistViewSet(
+    mixins.CreateModelMixin, mixins.UpdateModelMixin, viewsets.ReadOnlyModelViewSet[Artist]
+):
+    permission_classes = (ModelPermissions,)
+    http_method_names = ("get", "post", "patch", "options", "head")
+    # Поиск по псевдонимам идёт подзапросом, поэтому исполнитель не двоится,
+    # а счётчик альбомов верный.
+    search_fields = ("name", "aliases__name")
+    ordering_fields = ("artist_sort", "album_count", "created_at")
+    ordering = ("artist_sort",)
+
+    @override
+    def get_queryset(self) -> QuerySet[Artist]:
+        queryset = Artist.objects.active().annotate(
+            album_count=Count("albums", filter=Q(albums__deleted_at__isnull=True)),
+            # Имя для сортировки («Beatles, The») или, если его нет, обычное имя.
+            artist_sort=Lower(Coalesce(NullIf("sort_name", Value("")), "name")),
+        )
+        # Создание и правка отвечают карточкой, ей нужно то же, что и просмотру.
+        if self.action not in ("retrieve", "create", "partial_update"):
+            return queryset
+        return queryset.prefetch_related(
+            "aliases",
+            Prefetch(
+                "albums",
+                queryset=Album.objects.active().order_by("year", "title"),
+                to_attr="active_albums",
+            ),
+        )
+
+    @override
+    def get_serializer_class(self) -> type[serializers.BaseSerializer[Artist]]:
+        if self.action == "retrieve":
+            return ArtistDetailSerializer
+        if self.action in ("create", "partial_update"):
+            return ArtistWriteSerializer
+        return ArtistSerializer
+
+    @override
+    def perform_create(self, serializer: serializers.BaseSerializer[Artist]) -> None:
+        with transaction.atomic():
+            artist = serializer.save()
+            record(
+                JournalAction.CREATE,
+                user=self.request.user,
+                target=artist,
+                message=f"Исполнитель «{artist}» добавлен в словарь.",
+            )
+        # Ответ — карточка: у только что созданного нет ни счётчика альбомов, ни списков.
+        serializer.instance = self.get_queryset().get(pk=artist.pk)
+
+    @override
+    def perform_update(self, serializer: serializers.BaseSerializer[Artist]) -> None:
+        artist = cast(Artist, serializer.instance)
+        changes = changed_fields(artist, serializer.validated_data)
+        if not changes:
+            return
+        old_name = artist.name
+        before = {name: getattr(artist, name) for name in changes}
+        album_ids: set[int] = set()
+        with transaction.atomic():
+            serializer.save()
+            if "name" in changes:
+                album_ids = rename_artist(artist, old_name)
+            elif "sort_name" in changes:
+                album_ids = artist_album_ids(artist)
+            record(
+                JournalAction.UPDATE,
+                user=self.request.user,
+                target=artist,
+                message="Изменён исполнитель",
+                details={"before": before, "after": changes},
+            )
+            # Задачи стартуют, только когда правка уже в базе: иначе они увидят старые значения.
+            for album_id in sorted(album_ids):
+                transaction.on_commit(partial(sync_album_files.delay, album_id))

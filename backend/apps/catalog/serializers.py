@@ -7,7 +7,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.catalog.files import layout_problems
-from apps.catalog.models import Album, Artist, Track
+from apps.catalog.models import Album, Artist, ArtistAlias, Track
 
 
 class AlbumArtistSerializer(serializers.Serializer[Any]):
@@ -137,7 +137,7 @@ class TrackSerializer(DiscTrackSerializer):
         )
 
 
-def changed_fields(instance: Album | Track, attrs: dict[str, Any]) -> dict[str, Any]:
+def changed_fields(instance: Album | Track | Artist, attrs: dict[str, Any]) -> dict[str, Any]:
     """Поля из правки, значение которых отличается от сохранённого."""
     return {name: value for name, value in attrs.items() if getattr(instance, name) != value}
 
@@ -232,3 +232,95 @@ class TrackUpdateSerializer(serializers.ModelSerializer[Track]):
     @override
     def to_representation(self, instance: Track) -> Any:
         return TrackSerializer(instance, context=self.context).data
+
+
+class ArtistSerializer(serializers.ModelSerializer[Artist]):
+    """Исполнитель в списке словаря."""
+
+    album_count = serializers.IntegerField(help_text="Сколько у исполнителя альбомов не в корзине.")
+
+    class Meta:
+        model = Artist
+        fields: tuple[str, ...] = (
+            "id",
+            "name",
+            "disambiguation",
+            "sort_name",
+            "album_count",
+            "created_at",
+        )
+
+
+class ArtistAliasSerializer(serializers.ModelSerializer[ArtistAlias]):
+    """Псевдоним исполнителя: другое написание его имени."""
+
+    class Meta:
+        model = ArtistAlias
+        fields = ("id", "name")
+
+
+class ArtistAlbumSerializer(serializers.ModelSerializer[Album]):
+    """Альбом исполнителя в его карточке."""
+
+    class Meta:
+        model = Album
+        fields = ("id", "title", "year", "edition", "quality", "has_cover")
+
+
+class ArtistDetailSerializer(ArtistSerializer):
+    """Карточка исполнителя: псевдонимы и альбомы, которые не в корзине."""
+
+    aliases = ArtistAliasSerializer(many=True, help_text="Псевдонимы по алфавиту.")
+    albums = ArtistAlbumSerializer(
+        many=True, source="active_albums", help_text="Альбомы по году и названию."
+    )
+
+    class Meta(ArtistSerializer.Meta):
+        fields = (*ArtistSerializer.Meta.fields, "musicbrainz_id", "aliases", "albums")
+
+
+def _renamed_layout_problems(artist: Artist) -> list[str]:
+    """Что помешает переложить альбомы исполнителя под его новое имя; без повторов."""
+    problems: list[str] = []
+    for album in Album.objects.active().filter(artist=artist):
+        # Раскладка берёт имя из исполнителя альбома: подставляем переименованного, не сохраняя.
+        album.artist = artist
+        problems += layout_problems(album)
+    return list(dict.fromkeys(problems))
+
+
+class ArtistWriteSerializer(serializers.ModelSerializer[Artist]):
+    """Добавление и правка исполнителя; в ответ отдаётся карточка."""
+
+    class Meta:
+        model = Artist
+        fields = ("name", "disambiguation", "sort_name")
+
+    @override
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Проверяет, что такого исполнителя ещё нет, а папки его альбомов по шаблону свободны."""
+        current = self.instance
+        artist = copy(current) if current is not None else Artist()
+        changes = changed_fields(artist, attrs)
+        if not changes:
+            return attrs
+        for name, value in attrs.items():
+            setattr(artist, name, value)
+        # Удалённые тоже считаются: их имена держит ограничение в базе.
+        twin = Artist.objects.filter(name__iexact=artist.name, disambiguation=artist.disambiguation)
+        if current is not None:
+            twin = twin.exclude(pk=current.pk)
+        if twin.exists():
+            raise serializers.ValidationError(
+                f"Исполнитель «{artist.name}» уже есть в словаре. "
+                "Если это другой исполнитель, добавьте уточнение."
+            )
+        if current is not None and "name" in changes:
+            problems = _renamed_layout_problems(artist)
+            if problems:
+                raise serializers.ValidationError(problems)
+        return attrs
+
+    @override
+    def to_representation(self, instance: Artist) -> Any:
+        return ArtistDetailSerializer(instance, context=self.context).data
