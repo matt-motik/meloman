@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 import respx
+from django.conf import settings
 from django.contrib.auth.models import Group, Permission
 from django.core.cache import cache
 from rest_framework.test import APIClient
@@ -16,11 +17,18 @@ from tests.factories import UserFactory
 MUSICBRAINZ_URL = "https://musicbrainz.test/ws/2/"
 COVERART_URL = "https://coverart.test/"
 MUSICBRAINZ_FIXTURES = Path(__file__).parent / "fixtures" / "musicbrainz"
+LOCAL_CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
 # Задачи в тестах выполняются сразу, без брокера: Redis тестам не нужен,
 # а ошибка внутри задачи видна в самом тесте.
 celery_app.conf.task_always_eager = True
 celery_app.conf.task_eager_propagates = True
+
+
+def pytest_configure():
+    # Кэш в памяти — ещё до создания тестовой базы: её миграции тоже трогают кэш,
+    # а Redis в CI нет.
+    settings.CACHES = LOCAL_CACHES
 
 
 @pytest.fixture(autouse=True)
@@ -30,10 +38,8 @@ def fast_password_hasher(settings):
 
 
 @pytest.fixture(autouse=True)
-def local_cache(settings):
-    # Тестам не нужен Redis: кэш в памяти процесса. Чистим его перед каждым
-    # тестом — иначе он пережил бы тест вместе с откатом базы.
-    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+def local_cache():
+    # Чистим кэш перед каждым тестом — иначе он пережил бы тест вместе с откатом базы.
     cache.clear()
 
 
