@@ -117,18 +117,20 @@ def find_similar_artists(name: str, limit: int = 10) -> list[SimilarArtist]:
 
 
 def style_artist(name: str, style: str) -> str:
-    """Приводит имя нового исполнителя к стилю регистра из настроек.
+    """Приводит имя нового исполнителя к стилю регистра — только явно испорченное.
+
+    Меняется лишь имя целиком в верхнем или нижнем регистре: «BEATLES»,
+    «the beatles». «Poets of the Fall» или «BBC Symphony Orchestra» написаны
+    так нарочно.
 
     Args:
         name: Имя как в источнике.
         style: Стиль регистра (`CaseStyle`).
 
     Returns:
-        Имя в нужном регистре; «McCartney», «AC/DC», «E.S.T.» не меняются.
+        Имя в нужном регистре или как было; «AC/DC», «E.S.T.» не меняются.
     """
-    # Слово заглавными в нормально написанном имени — аббревиатура: «BBC Symphony
-    # Orchestra». Целиком заглавное имя («BEATLES») — испорченное, его приводим.
-    return _apply_style(name, style, keep_caps=not name.isupper())
+    return _style_if_broken(name, style)
 
 
 def style_title(title: str, style: str) -> str:
@@ -144,24 +146,20 @@ def style_title(title: str, style: str) -> str:
     Returns:
         Название в нужном регистре или как было.
     """
-    if not (title.isupper() or title.islower()):
-        return title
-    return _apply_style(title, style)
+    return _style_if_broken(title, style)
 
 
-def _apply_style(text: str, style: str, *, keep_caps: bool = False) -> str:
-    if style == CaseStyle.AS_IS:
+def _style_if_broken(text: str, style: str) -> str:
+    # Смешанный регистр человек написал нарочно, его не трогаем.
+    if style == CaseStyle.AS_IS or not (text.isupper() or text.islower()):
         return text
     words = text.split(" ")
-    styled = [
-        _style_word(word, style, first=index == 0, keep_caps=keep_caps)
-        for index, word in enumerate(words)
-    ]
+    styled = [_style_word(word, style, first=index == 0) for index, word in enumerate(words)]
     return " ".join(styled)
 
 
-def _style_word(word: str, style: str, *, first: bool, keep_caps: bool) -> str:
-    if _is_protected(word) or (keep_caps and word.isupper() and len(word) > 1):
+def _style_word(word: str, style: str, *, first: bool) -> str:
+    if _is_protected(word):
         return word
     lowered = word.lower()
     if style == CaseStyle.TITLE or first:
@@ -176,7 +174,4 @@ def _is_protected(word: str) -> bool:
         return True
     if _ROMAN.fullmatch(letters):
         return True
-    if _INNER_MARK.search(letters):
-        return True
-    # «McCartney», «iPod»: заглавная не в начале рядом со строчными.
-    return any(c.isupper() for c in letters[1:]) and any(c.islower() for c in letters)
+    return bool(_INNER_MARK.search(letters))

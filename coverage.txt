@@ -55,7 +55,7 @@ apps/intake/adding.py                451      0    150      0   100%
 apps/intake/admin.py                  45      0      0      0   100%
 apps/intake/analysis.py              510      0    158      0   100%
 apps/intake/apps.py                    4      0      0      0   100%
-apps/intake/artists.py                73      0     26      0   100%
+apps/intake/artists.py                69      0     22      0   100%
 apps/intake/chosen.py                 31      0      2      0   100%
 apps/intake/collection.py             35      0      6      0   100%
 apps/intake/covers.py                141      0     42      0   100%
@@ -104,4 +104,4 @@ config/celery.py                       6      0      0      0   100%
 config/settings.py                    44      0      0      0   100%
 config/urls.py                         5      0      0      0   100%
 ------------------------------------------------------------------------------
-TOTAL                               6687      0   1500      0   100%
+TOTAL                               6683      0   1496      0   100%
