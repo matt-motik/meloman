@@ -19,7 +19,8 @@ from django.utils import timezone
 from apps.audit.journal import record
 from apps.audit.models import JournalAction
 from apps.catalog.models import Album
-from apps.intake.chosen import ChosenAlbum, ChosenTrack, chosen_album
+from apps.intake.artists import find_in_dictionary, find_similar_artists
+from apps.intake.chosen import ChosenAlbum, ChosenTrack, chosen_album, file_value
 from apps.intake.issues import Issue, IssueCode, has_errors, warning
 from apps.intake.models import (
     Candidate,
@@ -87,8 +88,41 @@ def take(candidate: Candidate, user: User) -> Candidate:
     candidate.refresh_from_db()
     if not taken:
         raise WrongStatusError(_cannot_take(candidate))
-    record(JournalAction.CANDIDATE_TAKE, user=user, target=candidate, message="Взят в работу.")
+    message = "Взят в работу."
+    if artist := _default_artist(candidate):
+        message += f" Исполнитель — {artist}."
+    record(JournalAction.CANDIDATE_TAKE, user=user, target=candidate, message=message)
     return candidate
+
+
+def _default_artist(candidate: Candidate) -> str:
+    """Отмечает исполнителя альбома, когда выбор очевиден, — чтобы не щёлкать на каждом.
+
+    Эталон словаря — если имя совпало с ним или с его другим написанием, новый
+    исполнитель — если похожих в словаре нет. Похожих, но не тех же и тёзок
+    человек выбирает сам. Выбор, который уже есть, не трогаем.
+
+    Returns:
+        Что отмечено — для журнала; пусто, если выбор оставлен человеку.
+    """
+    if candidate.chosen_artist_id is not None or candidate.new_artist_name:
+        return ""
+    proposals = list(candidate.proposals.filter(field=ProposalField.ARTIST, track__isnull=True))
+    selected = next((p for p in proposals if p.is_selected), None)
+    name = selected.proposed_value.strip() if selected else file_value(proposals)
+    if not name:
+        return ""
+    match = find_in_dictionary(name)
+    if match.artist is not None:
+        candidate.chosen_artist = match.artist
+        result = f"«{match.artist}» из словаря"
+    elif match.ambiguous or find_similar_artists(name):
+        return ""
+    else:
+        candidate.new_artist_name = name
+        result = f"новый «{name}»"
+    candidate.save(update_fields=["chosen_artist", "new_artist_name", "updated_at"])
+    return result
 
 
 def return_to_queue(candidate: Candidate, user: User, comment: str = "") -> Candidate:
