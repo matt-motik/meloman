@@ -294,6 +294,54 @@ class TestChecks:
         assert candidate.status == CandidateStatus.ERROR
         assert IssueCode.MIXED_ALBUMS in codes(candidate)
 
+    def test_guest_on_some_tracks_is_one_album(self, incoming):
+        flac(incoming, "Peterson/01.flac", ALBUM="Sound", ALBUMARTIST="Oscar Peterson")
+        flac(incoming, "Peterson/02.flac", ALBUM="Sound", ALBUMARTIST="Oscar Peterson")
+        flac(
+            incoming,
+            "Peterson/03.flac",
+            ALBUM="Sound",
+            ALBUMARTIST="Ella Fitzgerald/Oscar Peterson",
+        )
+
+        candidate = run("Peterson")
+
+        assert candidate.status == CandidateStatus.READY
+        assert selected(candidate, ProposalField.ARTIST) == ("Oscar Peterson", ProposalSource.TAG)
+
+    def test_compilation_is_various_artists(self, incoming):
+        for number, artist in enumerate(["Lianne La Havas", "Keziah Jones", "Hindi Zahra"], 1):
+            flac(incoming, f"Nina/{number:02}.flac", ALBUM="Autour de Nina", ARTIST=artist)
+
+        candidate = run("Nina")
+
+        assert candidate.status == CandidateStatus.READY
+        assert selected(candidate, ProposalField.ARTIST) == ("Various Artists", ProposalSource.TAG)
+
+    def test_compilation_found_in_dictionary(self, incoming):
+        ArtistFactory.create(name="Various Artists")
+        ArtistFactory.create(name="Keziah Jones")
+        flac(incoming, "Nina/01.flac", ALBUM="Autour de Nina", ALBUMARTIST="Keziah Jones")
+        flac(incoming, "Nina/02.flac", ALBUM="Autour de Nina", ALBUMARTIST="Hindi Zahra")
+        flac(incoming, "Nina/03.flac", ALBUM="Autour de Nina", ALBUMARTIST="Lianne La Havas")
+
+        candidate = run("Nina")
+
+        assert selected(candidate, ProposalField.ARTIST) == (
+            "Various Artists",
+            ProposalSource.DICTIONARY,
+        )
+
+    @pytest.mark.parametrize("prefix", ["VA", "V.A.", "Various Artists"])
+    def test_va_folder_is_various_artists(self, incoming, prefix):
+        flac(incoming, f"{prefix} - Jazz Loves Disney (2016)/01.flac", ALBUM="Jazz Loves Disney")
+
+        candidate = run(f"{prefix} - Jazz Loves Disney (2016)")
+
+        assert variants(candidate, ProposalField.ARTIST)[ProposalSource.FOLDER][0] == (
+            "Various Artists"
+        )
+
     def test_disc_titles_are_one_album(self, incoming):
         flac(incoming, "Trilogy/CD1/01.flac", ALBUM="Trilogy (Disc 1)")
         flac(incoming, "Trilogy/CD2/01.flac", ALBUM="Trilogy (Disc 2)")
