@@ -53,7 +53,7 @@ apps/core/views.py                    41      0      2      0   100%
 apps/intake/__init__.py                0      0      0      0   100%
 apps/intake/adding.py                451      0    150      0   100%
 apps/intake/admin.py                  45      0      0      0   100%
-apps/intake/analysis.py              510      0    158      0   100%
+apps/intake/analysis.py              524      0    166      0   100%
 apps/intake/apps.py                    4      0      0      0   100%
 apps/intake/artists.py                69      0     22      0   100%
 apps/intake/chosen.py                 31      0      2      0   100%
@@ -74,7 +74,7 @@ apps/intake/tasks.py                  90      0     14      0   100%
 apps/intake/trash.py                  61      0     14      0   100%
 apps/intake/urls.py                    6      0      0      0   100%
 apps/intake/views.py                 228      0     20      0   100%
-apps/intake/workflow.py              203      0     90      0   100%
+apps/intake/workflow.py              225      0    100      0   100%
 apps/integrations/__init__.py          0      0      0      0   100%
 apps/integrations/coverart.py         42      0     10      0   100%
 apps/integrations/lms.py              25      0      4      0   100%
@@ -104,4 +104,4 @@ config/celery.py                       6      0      0      0   100%
 config/settings.py                    44      0      0      0   100%
 config/urls.py                         5      0      0      0   100%
 ------------------------------------------------------------------------------
-TOTAL                               6683      0   1496      0   100%
+TOTAL                               6719      0   1514      0   100%

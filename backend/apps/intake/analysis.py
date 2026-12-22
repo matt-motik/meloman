@@ -79,6 +79,11 @@ logger = logging.getLogger(__name__)
 DICTIONARY_CONFIDENCE = 95
 CUE_CONFIDENCE = 85
 TAG_CONFIDENCE = 80
+# Сборник по тегам перебивает исполнителя, который просто чаще других среди треков.
+COMPILATION_CONFIDENCE = TAG_CONFIDENCE + 5
+VARIOUS_ARTISTS = "Various Artists"
+# Так сборники подписывают в имени папки: «VA - Autour de Nina (2014)».
+_VARIOUS_KEYS = frozenset({"va", "v.a.", "v/a", "various", "various artists"})
 # Текст, который пришлось перекодировать, мог исправиться не до конца.
 ENCODING_PENALTY = 10
 AGREEMENT_BONUS = 5
@@ -469,10 +474,13 @@ def _cue_tracks(
 
 
 def _check_mixed_albums(analysis: _Analysis) -> None:
-    """Файлы разных альбомов в одной папке разбирать не берёмся."""
+    """Файлы разных альбомов в одной папке разбирать не берёмся.
+
+    Разный исполнитель альбома при одном названии — сборник или альбом с гостями,
+    это не ошибка.
+    """
     titles = {_album_key(f.tag("album")) for f in analysis.files if f.tag("album")}
-    artists = {artist_key(f.tag("albumartist")) for f in analysis.files if f.tag("albumartist")}
-    if len(titles) > 1 or len(artists) > 1:
+    if len(titles) > 1:
         analysis.issues.append(
             error(
                 IssueCode.MIXED_ALBUMS,
@@ -518,11 +526,20 @@ def _album_variants(analysis: _Analysis) -> None:
     folder_artist = folder.artist if folder else ""
     if folder and not folder_artist and artist_folder:
         folder_artist = artist_folder.name
+    if artist_key(folder_artist) in _VARIOUS_KEYS:
+        folder_artist = VARIOUS_ARTISTS
+    compilation = _is_compilation(analysis.files)
+    # У сборника самый частый исполнитель трека — не исполнитель альбома.
+    album_artist = VARIOUS_ARTISTS if compilation else tag_artist[0]
 
-    _dictionary_variant(analysis, [cue[0].performer if cue else "", tag_artist[0], folder_artist])
+    _dictionary_variant(analysis, [cue[0].performer if cue else "", album_artist, folder_artist])
 
     # Теги.
     _tag_variant(analysis, ProposalField.ARTIST, tag_artist)
+    if compilation:
+        analysis.add(
+            ProposalField.ARTIST, ProposalSource.TAG, VARIOUS_ARTISTS, COMPILATION_CONFIDENCE
+        )
     _tag_variant(analysis, ProposalField.ALBUM, _album_tag(analysis.files, "album"))
     original_date = _album_tag(analysis.files, "originaldate")
     date = _album_tag(analysis.files, "date")
@@ -1031,6 +1048,15 @@ def _album_tag(files: list[_File], *keys: str) -> tuple[str, str, bool]:
             owner = next(f for f in found if f.tag(key) == value)
             return value, owner.raw(key), key in owner.fixed
     return "", "", False
+
+
+def _is_compilation(files: list[_File]) -> bool:
+    """Сборник: ни один исполнитель альбома не стоит хотя бы на половине треков."""
+    for key in ("albumartist", "artist"):
+        names = Counter(artist_key(f.tag(key)) for f in files if f.tag(key))
+        if names:
+            return names.most_common(1)[0][1] * 2 < names.total()
+    return False
 
 
 def _folder_of(path: str) -> str:
