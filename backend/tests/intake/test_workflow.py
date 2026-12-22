@@ -44,6 +44,71 @@ class TestTake:
         assert candidate.taken_at is not None
         entry = journal(JournalAction.CANDIDATE_TAKE)
         assert (entry.user, entry.object_id) == (anna, candidate.pk)
+        assert entry.message == "Взят в работу."
+
+    def test_dictionary_artist_chosen(self, anna):
+        artist = ArtistFactory.create(name="The Beatles")
+        candidate = CandidateFactory.create(status=CandidateStatus.READY)
+        ProposalFactory.create(candidate=candidate, proposed_value="BEATLES", is_selected=True)
+
+        workflow.take(candidate, anna)
+
+        candidate.refresh_from_db()
+        assert candidate.chosen_artist == artist
+        message = journal(JournalAction.CANDIDATE_TAKE).message
+        assert message == "Взят в работу. Исполнитель — «The Beatles» из словаря."
+
+    def test_new_artist_chosen_when_nobody_alike(self, anna):
+        ArtistFactory.create(name="Queen")
+        candidate = CandidateFactory.create(status=CandidateStatus.READY)
+        ProposalFactory.create(candidate=candidate, proposed_value="Keane", is_selected=True)
+
+        workflow.take(candidate, anna)
+
+        candidate.refresh_from_db()
+        assert (candidate.chosen_artist, candidate.new_artist_name) == (None, "Keane")
+        assert journal(JournalAction.CANDIDATE_TAKE).message.endswith("новый «Keane».")
+
+    def test_artist_from_file_when_nothing_selected(self, anna):
+        candidate = CandidateFactory.create(status=CandidateStatus.READY)
+        ProposalFactory.create(candidate=candidate, proposed_value="Keane", current_value="KEANE")
+
+        workflow.take(candidate, anna)
+
+        candidate.refresh_from_db()
+        assert candidate.new_artist_name == "KEANE"
+
+    @pytest.mark.parametrize(
+        ("dictionary", "name"),
+        [
+            ([("Beatles", "")], "Beatlez"),
+            ([("Nirvana", "американская группа"), ("Nirvana", "британская группа")], "Nirvana"),
+        ],
+        ids=["similar", "namesakes"],
+    )
+    def test_doubtful_artist_left_to_human(self, anna, dictionary, name):
+        for artist, note in dictionary:
+            ArtistFactory.create(name=artist, disambiguation=note)
+        candidate = CandidateFactory.create(status=CandidateStatus.READY)
+        ProposalFactory.create(candidate=candidate, proposed_value=name, is_selected=True)
+
+        workflow.take(candidate, anna)
+
+        candidate.refresh_from_db()
+        assert (candidate.chosen_artist, candidate.new_artist_name) == (None, "")
+        assert journal(JournalAction.CANDIDATE_TAKE).message == "Взят в работу."
+
+    def test_earlier_choice_kept(self, anna):
+        ArtistFactory.create(name="Queen")
+        candidate = CandidateFactory.create(
+            status=CandidateStatus.READY, new_artist_name="Queen II"
+        )
+        ProposalFactory.create(candidate=candidate, proposed_value="Queen", is_selected=True)
+
+        workflow.take(candidate, anna)
+
+        candidate.refresh_from_db()
+        assert (candidate.chosen_artist, candidate.new_artist_name) == (None, "Queen II")
 
     @pytest.mark.parametrize(
         "status",

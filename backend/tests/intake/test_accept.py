@@ -837,10 +837,8 @@ class TestDemoFlow:
             if p["field"] == "track_title" and p["is_selected"]
         ]
         assert titles == ["Вчера", "Помогите!"]
-        response = client.put(
-            url(candidate, "selection"), {"artist": {"id": beatles.pk}}, format="json"
-        )
-        assert response.status_code == status.HTTP_200_OK
+        # Исполнителя выбирать не нужно: BEATLES совпал с эталоном словаря, он отмечен сам.
+        assert card["chosen_artist"]["id"] == beatles.pk
 
         with django_capture_on_commit_callbacks(execute=True):
             response = client.post(url(candidate, "accept"), {}, format="json")
@@ -850,9 +848,5 @@ class TestDemoFlow:
         add_to_collection.assert_called_once_with(candidate.pk)
         history = client.get(url(candidate, "history")).json()["results"]
         actions = [entry["action"] for entry in history]
-        assert actions[:3] == [
-            JournalAction.CANDIDATE_ACCEPT,
-            JournalAction.CANDIDATE_EDIT,
-            JournalAction.CANDIDATE_TAKE,
-        ]
+        assert actions[:2] == [JournalAction.CANDIDATE_ACCEPT, JournalAction.CANDIDATE_TAKE]
         assert actions[-1] == JournalAction.CANDIDATE_PARSED
