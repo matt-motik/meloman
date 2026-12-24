@@ -335,7 +335,7 @@ def _write_id3(
         if _id3_name(frame).lower() in _KEPT_ID3
     ]
     tags.clear()
-    # Кадры, которые mutagen не узнал, он при сохранении возвращает в файл как были.
+    # Неизвестные mutagen кадры при сохранении вернулись бы в файл, поэтому удаляются.
     tags.unknown_frames.clear()
     for frame in kept:
         tags.add(frame)
@@ -344,7 +344,7 @@ def _write_id3(
     if picture:
         tags.add(APIC(encoding=Encoding.UTF8, mime="image/jpeg", type=FRONT_COVER, data=picture))
     if isinstance(audio, MP3):
-        # APEv2 лежит в хвосте файла отдельно от ID3, и при сохранении mutagen его не трогает.
+        # APEv2 хранится в конце файла отдельно от ID3, при сохранении mutagen его не изменяет.
         delete_ape(audio.filename)
         audio.save(v1=0, v2_version=4)
     else:

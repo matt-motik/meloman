@@ -7,7 +7,7 @@ import pytest
 from celery import Task
 from celery.exceptions import Retry
 
-# С большим запасом: по умолчанию Celery сдаётся уже после третьей попытки.
+# С большим запасом: по умолчанию Celery прекращает попытки после третьей.
 ATTEMPTS = 100
 
 

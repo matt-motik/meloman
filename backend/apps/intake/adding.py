@@ -16,9 +16,9 @@
 
 Любая ошибка до шестого шага откатывается: готовая папка уходит из коллекции, сборка
 удаляется, исходные папки возвращаются из бэкапа в Incoming, а кандидат — тому, кто его
-подтвердил. Если воркер погиб посреди работы, задачу запускают заново: путь бэкапа
-записан в кандидате раньше, чем что-то переехало, и по нему работа либо дойдёт до
-конца, либо откатится.
+подтвердил. Если воркер аварийно завершился, задача запускается заново: путь бэкапа
+записывается в кандидате до переноса, и по нему добавление либо завершается,
+либо откатывается.
 
 «Заменить» и «дополнить» идут тем же порядком. Заменяемый альбом перед четвёртым шагом
 уходит в корзину, и запись о нём помечается удалённой в той же транзакции, что и новый
@@ -78,9 +78,9 @@ logger = logging.getLogger(__name__)
 STAGING_FOLDER = ".meloman-tmp"
 
 _AUDIO = AUDIO_EXTENSIONS | UNSUPPORTED_AUDIO_EXTENSIONS
-# После нарезки и новых тегов эти файлы врут или не нужны: CUE описывает уже
+# После нарезки и записи новых тегов эти файлы неверны или не нужны: CUE описывает
 # несуществующий образ, плейлисты и контрольные суммы — старые файлы. `.cue~` — копия,
-# которую оставляют редакторы CUE.
+# которую создают редакторы CUE.
 _SKIPPED_EXTENSIONS = _AUDIO | {
     ".cue",
     ".cue~",
@@ -91,8 +91,8 @@ _SKIPPED_EXTENSIONS = _AUDIO | {
     ".ffp",
     ".accurip",
 }
-# Треки лежат прямо в Incoming — туда же кто-нибудь мог положить и посторонние файлы,
-# поэтому из корня уезжают только треки и CUE образов.
+# Треки лежат прямо в Incoming, где могут быть и посторонние файлы, поэтому из корня
+# переносятся только треки и CUE образов.
 _LOOSE_EXTENSIONS = _AUDIO | {".cue", ".cue~"}
 
 
@@ -100,7 +100,7 @@ class AddingError(Exception):
     """Добавить альбом нельзя; сообщение — для человека."""
 
 
-# Эти ошибки пишут свои сообщения для человека: их показываем как есть.
+# Сообщения этих ошибок написаны для пользователя и показываются без изменений.
 _HUMAN_ERRORS = (
     AddingError,
     SplitError,
@@ -201,11 +201,11 @@ class _Built:
 
 
 def add_candidate(candidate_id: int) -> None:
-    """Добавляет принятого кандидата в коллекцию или откатывает всё, если не вышло.
+    """Добавляет принятого кандидата в коллекцию или откатывает все изменения при ошибке.
 
-    Безопасна к повторному запуску: задачу перезапускают, если воркер погиб. Кандидата
-    не в статусе «добавляется» она не трогает. Если альбом уже записан, а бэкап остался
-    (воркер погиб перед его удалением), бэкап удаляется.
+    Повторный запуск безопасен: он происходит, если воркер аварийно завершился. Кандидат
+    не в статусе «добавляется» не изменяется. Если альбом уже записан, а бэкап остался
+    (воркер завершился до его удаления), бэкап удаляется.
 
     Args:
         candidate_id: ID кандидата.
@@ -255,7 +255,7 @@ def _execute(job: _Job) -> Path:
         root = _back_up(job)
 
     built = _build(job, root, album, plan)
-    # Сеть в транзакции не держим, а до переименования узнаём всё, что может не получиться.
+    # Запрос к сети выполняется до транзакции и до переименования, чтобы ошибка не требовала отката.
     musicbrainz_id = _musicbrainz_artist_id(candidate)
     _place(job, plan)
     _register(job, plan, built, musicbrainz_id)
@@ -265,8 +265,8 @@ def _execute(job: _Job) -> Path:
 def _plan(candidate: Candidate) -> _Plan:
     """Проверяет выбор и раскладку заново: с подтверждения могло пройти время."""
     decision, duplicate = candidate.duplicate_decision, candidate.duplicate_album
-    # Пока кандидат ждал, альбом могли убрать — например, заменить другим кандидатом:
-    # тогда на его месте лежит уже чужое.
+    # Пока кандидат ждал, альбом могли удалить или заменить другим кандидатом:
+    # тогда на его месте находится другой альбом.
     if decision in (DuplicateDecision.REPLACE, DuplicateDecision.EXTEND) and (
         duplicate is None or duplicate.deleted_at is not None
     ):
@@ -318,7 +318,7 @@ def _units(album: AlbumFolder) -> list[str]:
     if not album.path:
         suffixes = {f.path: PurePosixPath(f.path).suffix.lower() for f in album.files}
         return [path for path, suffix in suffixes.items() if suffix in _LOOSE_EXTENSIONS]
-    # Подпапки дисков (`Альбом/CD1`) уедут вместе с папкой альбома.
+    # Подпапки дисков (`Альбом/CD1`) переносятся вместе с папкой альбома.
     return [
         folder
         for folder in album.folders
@@ -353,8 +353,8 @@ def _back_up(job: _Job) -> Path:
     candidate = job.candidate
     relative = f"{timezone.localdate():%Y-%m-%d}/{candidate.pk}"
     backup = job.backup_root / relative
-    # Путь записывается раньше, чем что-то переедет: если воркер погибнет посреди
-    # переноса, по нему найдутся файлы, и они не потеряются.
+    # Путь записывается до переноса: если воркер аварийно завершится, файлы
+    # можно будет найти по этому пути.
     Candidate.objects.filter(pk=candidate.pk).update(backup_path=relative)
     candidate.backup_path = relative
     job.backup = backup
@@ -368,8 +368,8 @@ def _back_up(job: _Job) -> Path:
 def _build(job: _Job, root: Path, album: AlbumFolder, plan: _Plan) -> _Built:
     """Собирает альбом в `.meloman-tmp`: такой же, каким он ляжет в коллекцию."""
     chosen, target = plan.chosen, plan.target
-    # Обложку получаем до копирования: недоступный Cover Art Archive не стоит долгой работы.
-    # Дополнение обложку альбома не трогает.
+    # Обложка загружается до копирования, чтобы не копировать файлы зря, если Cover Art Archive
+    # недоступен. При дополнении обложка альбома не изменяется.
     cover = None if plan.extended else job.candidate.covers.filter(is_selected=True).first()
     jpeg = cover_jpeg(cover, root) if cover else None
     picture = embedded_copy(jpeg) if jpeg and job.embed_cover else None
@@ -506,7 +506,7 @@ def _musicbrainz_artist_id(candidate: Candidate) -> str | None:
         release = get_release(str(candidate.musicbrainz_release_id))
     except MusicBrainzError:
         return None
-    # Релиз мог быть сборником или чужим альбомом: берём id только у того же исполнителя.
+    # Релиз может быть сборником или чужим альбомом: id берётся только у того же исполнителя.
     if not release.artist_id or release.artist.casefold() != candidate.new_artist_name.casefold():
         return None
     if Artist.objects.filter(musicbrainz_id=release.artist_id).exists():
@@ -698,7 +698,7 @@ def _alias(candidate: Candidate, artist: Artist) -> None:
     if not spelling:
         return
     known = {artist.name_key, *artist.aliases.values_list("name_key", flat=True)}
-    # «BEATLES» и «The Beatles» — один ключ: словарь узнает такое и так.
+    # «BEATLES» и «The Beatles» дают один ключ, псевдоним для них не требуется.
     if artist_key(spelling) in known:
         return
     owner = ArtistAlias.objects.filter(name__iexact=spelling).select_related("artist").first()
@@ -780,7 +780,7 @@ def _clean_up(job: _Job, backup: Path) -> None:
         for unit in job.units:
             _tidy(job.incoming / unit, job.incoming)
     except OSError:
-        # Альбом уже добавлен; пустая папка в Incoming никому не мешает.
+        # Альбом уже добавлен, пустая папка в Incoming на результат не влияет.
         logger.warning("Не удалось убрать остатки после добавления", exc_info=True)
 
 
@@ -870,8 +870,8 @@ def _roll_back(job: _Job, reason: str) -> None:
 def _discard_build(job: _Job) -> None:
     """Убирает недоделанное: готовое из коллекции и сборку."""
     for placed in job.placed:
-        # Сначала переименованием за пределы коллекции: медиасервер не увидит папку
-        # наполовину удалённой.
+        # Сначала папка переименовывается за пределы коллекции, чтобы медиасервер не увидел её
+        # удалённой наполовину.
         outside = job.staging / placed.relative_to(job.collection)
         outside.parent.mkdir(parents=True, exist_ok=True)
         move(placed, outside)

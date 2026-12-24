@@ -146,8 +146,8 @@ class ServiceSettings(models.Model):
     def save(self, *args: Any, **kwargs: Any) -> None:
         self.pk = 1
         super().save(*args, **kwargs)
-        # Сбрасываем и сразу, и после коммита: иначе другой процесс может успеть
-        # положить в кэш старое значение, пока транзакция ещё не закрыта.
+        # Кэш сбрасывается и сразу, и после коммита: иначе другой процесс может записать
+        # в него старое значение до завершения транзакции.
         cache.delete(self.CACHE_KEY)
         transaction.on_commit(lambda: cache.delete(self.CACHE_KEY))
 

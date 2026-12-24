@@ -335,7 +335,7 @@ def _renamed_layout_problems(artist: Artist) -> list[str]:
     """Что помешает переложить альбомы исполнителя под его новое имя; без повторов."""
     problems: list[str] = []
     for album in Album.objects.active().filter(artist=artist):
-        # Раскладка берёт имя из исполнителя альбома: подставляем переименованного, не сохраняя.
+        # Раскладка берёт имя из исполнителя альбома: новое имя подставляется без сохранения.
         album.artist = artist
         problems += layout_problems(album)
     return list(dict.fromkeys(problems))

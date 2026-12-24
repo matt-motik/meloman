@@ -47,7 +47,7 @@ let timer = 0
 let waits = 0
 function tick() {
   const { status, trash_path: trash } = ctx.card
-  // Папку отклонённого переносят в фоне, ждём её адрес недолго
+  // Папка отклонённого переносится в фоне, время ожидания её адреса ограничено
   const moving = status === 'rejected' && !trash && ++waits <= 5
   if (['new', 'analyzing', 'adding'].includes(status ?? '') || moving) ctx.load().catch(() => {})
 }

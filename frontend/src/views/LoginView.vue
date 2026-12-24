@@ -19,7 +19,7 @@ const error = ref('')
 const failures = ref(0)
 const busy = ref(false)
 
-// Возвращаем туда, откуда пользователя отправили на вход, но только внутри приложения
+// Возврат на адрес, с которого открылся вход, но только внутри приложения
 function nextPath(): string {
   const next = route.query.next
   return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : '/'

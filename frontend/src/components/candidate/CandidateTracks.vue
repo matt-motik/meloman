@@ -24,7 +24,7 @@ const number = (t: (typeof tracks.value)[number]) => {
   return multiDisc.value ? `${t.disc_number}-${n}` : n
 }
 
-// Один запрос на все треки: у кого исполнитель уже тот же, не трогаем
+// Один запрос на все треки, у которых исполнитель отличается
 function artistToTracks() {
   const name = ctx.artistName
   const fields = tracks.value

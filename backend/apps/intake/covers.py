@@ -35,8 +35,8 @@ PREVIEW_SIDE = 500
 THUMB_SIDE = 300
 # Имя обложки в папке альбома.
 COVER_FILE = "cover.jpg"
-# Обложка в тегах треков не больше этого по длинной стороне: иначе каждый трек
-# тащит на себе картинку в несколько мегабайт.
+# Предельный размер обложки в тегах треков по длинной стороне. Без него каждый трек
+# содержал бы картинку в несколько мегабайт.
 EMBED_SIDE = 1000
 JPEG_QUALITY = 95
 
@@ -257,7 +257,7 @@ def _original(cover: CandidateCover, root: Path) -> bytes:
         except CoverArtError as e:
             raise CoverError(f"{e} Выберите другую обложку или подтвердите позже.") from e
     if cover.source == CoverSource.EMBEDDED:
-        # Если картинки в файле уже нет, дальше она просто не откроется.
+        # Если картинки в файле уже нет, возвращаются пустые данные.
         return read_picture(root / cover.path) or b""
     return (root / cover.path).read_bytes()
 

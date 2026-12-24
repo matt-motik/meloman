@@ -33,19 +33,19 @@ def pytest_configure():
 
 @pytest.fixture(autouse=True)
 def fast_password_hasher(settings):
-    # Настоящий хешер намеренно медленный, в тестах он только тратит время.
+    # Настоящий хешер намеренно медленный, для тестов это не нужно.
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
 @pytest.fixture(autouse=True)
 def local_cache():
-    # Чистим кэш перед каждым тестом — иначе он пережил бы тест вместе с откатом базы.
+    # Кэш очищается перед каждым тестом, так как откат базы его не затрагивает.
     cache.clear()
 
 
 @pytest.fixture(autouse=True)
 def musicbrainz_off(settings):
-    # Тесты не ходят в сеть. Кому нужен MusicBrainz, включает его сам — вместе
+    # Тесты не обращаются к сети. MusicBrainz включается только там, где нужен, вместе
     # с подменой ответов (фикстура `musicbrainz` в tests/integrations).
     settings.MUSICBRAINZ_ENABLED = False
 
@@ -53,7 +53,7 @@ def musicbrainz_off(settings):
 @pytest.fixture(autouse=True)
 def audio_from_django(settings):
     # Файлы для прослушивания отдаёт Django, даже если в окружении разработчика
-    # задана папка для Nginx. Кому нужен Nginx, задаёт её сам.
+    # задана папка для Nginx. В тестах с Nginx она задаётся отдельно.
     settings.AUDIO_ACCEL_ROOT = ""
 
 
@@ -139,7 +139,7 @@ def make_user(db):
             user.user_permissions.add(
                 Permission.objects.get(content_type__app_label=app_label, codename=codename)
             )
-        # Права кэшируются в объекте пользователя, поэтому берём его заново.
+        # Права кэшируются в объекте пользователя, поэтому он загружается заново.
         return User.objects.get(pk=user.pk)
 
     return make

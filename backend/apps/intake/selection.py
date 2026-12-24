@@ -112,8 +112,8 @@ def save_selection(candidate: Candidate, user: User, selection: Selection) -> li
         WrongStatusError: Кандидат уже не в работе.
     """
     with transaction.atomic():
-        # Строка кандидата под блокировкой: пока сохраняем, его не вернут и не отдадут.
-        # Только она — `of`: строку пользователя через LEFT JOIN PostgreSQL не блокирует.
+        # Строка кандидата блокируется, чтобы на время сохранения его не вернули в очередь.
+        # `of` — только она: строку пользователя через LEFT JOIN PostgreSQL не блокирует.
         locked = (
             Candidate.objects.select_for_update(of=("self",))
             .select_related("taken_by")
@@ -274,7 +274,7 @@ def _remember_as_is(candidate: Candidate, choices: list[FieldChoice]) -> None:
         elif track.track_number is not None:
             key = as_is_key(choice.field, track.disc_number, track.track_number)
         else:
-            # Трек без номера после разбора не узнать — помнить нечего.
+            # Трек без номера после повторного разбора определить невозможно, выбор не запоминается.
             continue
         as_is = choice.proposal is None and choice.value is None
         if as_is and key not in keys:
@@ -317,8 +317,8 @@ def _apply_artist(candidate: Candidate, choice: ArtistChoice) -> Change | None:
 def _apply_cover(candidate: Candidate, choice: CoverChoice) -> Change | None:
     before = candidate.covers.filter(is_selected=True).first()
     after = choice.cover
-    # Выбор запоминается и тогда, когда человек подтвердил ту обложку, что отметил разбор:
-    # повторный разбор не должен её поменять.
+    # Выбор запоминается, даже если подтверждена обложка, которую отметил разбор:
+    # повторный разбор не должен её изменить.
     key = after.key if after else NO_COVER
     if candidate.cover_choice != key:
         candidate.cover_choice = key

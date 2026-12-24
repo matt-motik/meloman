@@ -23,7 +23,7 @@ from apps.users.models import User
 
 logger = logging.getLogger(__name__)
 
-# Разбор одного альбома — секунды; пять минут значат, что он завис.
+# Разбор одного альбома занимает секунды; пять минут означают, что он завис.
 ANALYSIS_TIME_LIMIT = 5 * 60
 
 SCAN_LOCK_KEY = "intake:scan:lock"
@@ -75,7 +75,7 @@ def scan_incoming(user_id: int | None = None) -> None:
         cache.set(LAST_SCAN_KEY, timezone.now(), timeout=None)
         user = User.objects.filter(pk=user_id).first() if user_id else None
         summary = scan(user)
-        # Итог нужен экрану очереди, а журнал искать по нему неудобно.
+        # Итог нужен экрану очереди, а искать его в журнале неудобно.
         result = {
             "finished_at": timezone.now(),
             "completed": summary is not None,
@@ -94,15 +94,15 @@ def queue_analysis() -> None:
         analyze_candidate.delay(candidate_id)
 
 
-# Без автоповторов: упавший разбор повторит человек или изменение папки.
+# Без автоповторов: повторный разбор запускает пользователь или изменение папки.
 @shared_task(soft_time_limit=ANALYSIS_TIME_LIMIT, time_limit=ANALYSIS_TIME_LIMIT + 60)
 def analyze_candidate(candidate_id: int) -> None:
     """Разбирает одного кандидата."""
     run_analysis(candidate_id)
 
 
-# Без автоповторов: если не вышло (нет прав, диск занят), повтор только навредит —
-# ошибка в журнале, папка остаётся на месте, и её покажет следующее сканирование.
+# Без автоповторов: ошибка (нет прав, диск занят) записывается в журнал, папка остаётся
+# на месте, и её покажет следующее сканирование.
 @shared_task
 def move_rejected(candidate_id: int) -> None:
     """Переносит папку отклонённого кандидата в корзину."""
@@ -137,10 +137,10 @@ def move_rejected(candidate_id: int) -> None:
     )
 
 
-# Задача ставится в очередь заново, если воркер погиб на полпути (`acks_late`
-# и `reject_on_worker_lost`): `add_candidate` умеет продолжить с бэкапа или откатиться.
-# Ждать своей очереди она может сколько угодно, поэтому `max_retries=None` стоит здесь:
-# в `self.retry` None значит «как у задачи», а у задачи по умолчанию три попытки.
+# Задача ставится в очередь заново, если воркер аварийно завершился (`acks_late`
+# и `reject_on_worker_lost`): `add_candidate` продолжает с бэкапа или откатывается.
+# Время ожидания в очереди не ограничено, поэтому `max_retries=None` указан здесь:
+# в `self.retry` None означает «как у задачи», а у задачи по умолчанию три попытки.
 @shared_task(
     bind=True,
     max_retries=None,

@@ -38,7 +38,7 @@ class TestTake:
         card = response.json()
         assert card["status"] == CandidateStatus.IN_PROGRESS
         assert card["taken_by"]["username"] == "anna"
-        # Ответ — полная карточка, чтобы фронтенду не ходить за ней ещё раз.
+        # Ответ — полная карточка, чтобы фронтенду не требовался повторный запрос.
         assert {"tracks", "proposals", "chosen_artist"} <= card.keys()
 
     def test_listener_cannot_take(self, make_user, client_for):

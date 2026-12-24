@@ -823,7 +823,7 @@ class ArtistViewSet(
         try:
             moved = delete_artist(artist, cast(User, request.user))
         except TrashError as error:
-            # Часть альбомов к этому времени уже ушла в корзину, и LMS о них должен узнать.
+            # Часть альбомов к этому времени уже в корзине, поэтому LMS необходимо обновить.
             _request_rescan()
             return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
         if moved:
@@ -890,7 +890,7 @@ class ArtistViewSet(
         serializer = self.get_serializer(source, data=request.data)
         serializer.is_valid(raise_exception=True)
         target = cast(Artist, serializer.validated_data["into"])
-        # После слияния записи слитого уже нет, поэтому всё для журнала берём заранее.
+        # После слияния записи слитого исполнителя нет, данные для журнала считываются заранее.
         message = f"Исполнитель «{source}» влит в «{target}»."
         details = {
             "merged": {"id": source.pk, "name": source.name},

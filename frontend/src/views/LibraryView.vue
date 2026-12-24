@@ -36,7 +36,7 @@ const query = computed(() =>
 )
 const filtered = computed(() => Object.keys(query.value).some((k) => k !== 'ordering'))
 
-// Ответ пришёл не на последний запрос — отбрасываем: фильтры меняются быстрее сервера
+// Ответ не на последний запрос отбрасывается: фильтры меняются быстрее, чем отвечает сервер
 let last = 0
 async function load() {
   if (route.name !== 'library') return

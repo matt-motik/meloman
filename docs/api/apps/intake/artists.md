@@ -97,8 +97,8 @@ Returns:
 Приводит имя нового исполнителя к стилю регистра — только явно испорченное.
 
 Меняется лишь имя целиком в верхнем или нижнем регистре: «BEATLES»,
-«the beatles». «Poets of the Fall» или «BBC Symphony Orchestra» написаны
-так нарочно.
+«the beatles». «Poets of the Fall» или «BBC Symphony Orchestra»
+не изменяются.
 
 Args:
     name: Имя как в источнике.
@@ -124,7 +124,7 @@ Returns:
 Приводит название альбома или трека к стилю — только явно испорченное.
 
 Меняется лишь название целиком в верхнем или нижнем регистре: «ONE VISION»,
-«one vision». «MCMXC a.D.» или «Sgt. Pepper's…» написаны так нарочно.
+«one vision». «MCMXC a.D.» или «Sgt. Pepper's…» не изменяются.
 
 Args:
     title: Название как в источнике.

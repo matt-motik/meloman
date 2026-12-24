@@ -58,7 +58,7 @@ async function restore(album: Schemas['TrashedAlbum']) {
   }
 }
 
-// Уходит ровно то, что человек видел в окне: id из списка, а не «всё, что есть»
+// Удаляется только то, что показано в окне: передаются id из списка, а не «всё, что есть»
 async function purge() {
   if (!data.value) return
   busy.value = true

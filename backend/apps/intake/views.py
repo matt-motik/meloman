@@ -197,7 +197,7 @@ class ScanView(APIView):
     )
     def post(self, request: Request) -> Response:
         """Ставит сканирование в очередь, если оно ещё не идёт."""
-        # Второй запуск задача и так пропустит, а здесь человек сразу видит, почему.
+        # Второй запуск задача пропустит и сама, но здесь пользователь сразу видит причину.
         if is_scan_running():
             return Response(
                 {"detail": "Сканирование уже идёт — дождитесь, пока оно закончится."},
@@ -237,7 +237,7 @@ class ScanView(APIView):
 @extend_schema(tags=[TAG])
 class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
     permission_classes = (ModelPermissions,)
-    # Тонкие проверки — чей кандидат, своего или чужого возвращают — в workflow.
+    # Остальные проверки (чей кандидат, кто его возвращает) — в workflow.
     action_permissions = {
         "take": ("intake.take_candidate",),
         "return_": ("intake.view_candidate",),
@@ -403,7 +403,8 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
         candidate = self.get_object()
 
         def save(user: User) -> Candidate:
-            # Сначала «можно ли править», потом набор: чужому кандидату ошибки полей ни к чему.
+            # Сначала проверяется право на правку, затем набор: поля чужого кандидата
+            # не проверяются.
             workflow.ensure_editable(candidate, user)
             body = SelectionSerializer(data=request.data, context={"candidate": candidate})
             body.is_valid(raise_exception=True)
@@ -649,7 +650,7 @@ class CandidateViewSet(viewsets.ReadOnlyModelViewSet[Candidate]):
             workflow.ensure_editable(candidate, user)
             body = SelectionSerializer(data=request.data, context={"candidate": candidate})
             body.is_valid(raise_exception=True)
-            # Набор — отдельно и первым: не прошла проверка — правки всё равно сохранены.
+            # Набор сохраняется отдельно и первым: если проверка не прошла, правки не теряются.
             save_selection(candidate, user, body.selection())
             return workflow.accept(candidate, user)
 

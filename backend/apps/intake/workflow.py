@@ -31,11 +31,11 @@ from apps.intake.models import (
 from apps.intake.target import candidate_target, image_problem
 from apps.users.models import User
 
-# Из этих статусов отклонить и разобрать заново может любой с правом: кандидат
-# ни у кого не в работе. Кандидата в работе — только тот, кто его взял.
+# Кандидата в этих статусах может отклонить и разобрать заново любой пользователь
+# с правом. Кандидата в работе — только тот, кто его взял.
 OPEN_STATUSES = (CandidateStatus.READY, CandidateStatus.ERROR)
 PARSING_STATUSES = (CandidateStatus.NEW, CandidateStatus.ANALYZING)
-# Эти проблемы нужно решить до того, как имеет смысл проверять место в коллекции.
+# Эти проблемы необходимо решить до проверки места в коллекции.
 _BEFORE_TARGET = frozenset({"artist", "fields", "track_numbers", "duplicate"})
 
 
@@ -96,11 +96,11 @@ def take(candidate: Candidate, user: User) -> Candidate:
 
 
 def _default_artist(candidate: Candidate) -> str:
-    """Отмечает исполнителя альбома, когда выбор очевиден, — чтобы не щёлкать на каждом.
+    """Отмечает исполнителя альбома, если выбор очевиден.
 
     Эталон словаря — если имя совпало с ним или с его другим написанием, новый
-    исполнитель — если похожих в словаре нет. Похожих, но не тех же и тёзок
-    человек выбирает сам. Выбор, который уже есть, не трогаем.
+    исполнитель — если похожих в словаре нет. Похожих исполнителей и тёзок
+    необходимо выбрать вручную. Сделанный выбор не изменяется.
 
     Returns:
         Что отмечено — для журнала; пусто, если выбор оставлен человеку.
@@ -318,7 +318,7 @@ def accept(candidate: Candidate, user: User) -> Candidate:
     if not user.has_perm("intake.finish_candidate"):
         raise NotAllowedError("Нет права принимать и отклонять кандидатов.")
     with transaction.atomic():
-        # Строку держим до конца перехода: между проверкой и переходом её не вернут.
+        # Строка заблокирована до конца перехода: между проверкой и переходом её не вернут.
         locked = (
             Candidate.objects.select_for_update(of=("self",))
             .select_related("taken_by", "chosen_artist", "duplicate_album")
@@ -345,7 +345,7 @@ def accept(candidate: Candidate, user: User) -> Candidate:
         problems = _acceptance_problems(locked)
         if problems:
             raise NotReadyError(problems)
-        # Прошлая неудача к новой попытке не относится: её причину человек уже прочитал.
+        # Ошибка прошлой попытки к новой не относится и удаляется.
         issues = _without_adding_failed(locked.parse_errors)
         if not _move(locked, status=CandidateStatus.ADDING, finished_by=user, parse_errors=issues):
             raise WrongStatusError(_CHANGED)
@@ -398,14 +398,14 @@ def fail_adding(candidate: Candidate, reason: str) -> None:
 
     Args:
         candidate: Кандидат в статусе «добавляется».
-        reason: Что не получилось и что делать, по-человечески.
+        reason: Причина и что необходимо сделать, текст для пользователя.
     """
     message = f"Не удалось добавить в коллекцию. {reason}"
     issues = [
         *_without_adding_failed(candidate.parse_errors),
         warning(IssueCode.ADDING_FAILED, message, candidate.path),
     ]
-    # Человек, который подтвердил, остаётся владельцем и сам решит, что дальше.
+    # Кандидат остаётся у пользователя, который его подтвердил.
     _move(candidate, status=CandidateStatus.IN_PROGRESS, finished_by=None, parse_errors=issues)
     record(
         JournalAction.ERROR,
@@ -461,8 +461,8 @@ def _acceptance_problems(candidate: Candidate) -> dict[str, list[Any]]:
 
     if problem := image_problem(chosen):
         problems["image_format"] = [problem]
-    # Путь зависит от всего остального: пока названия, номера и решение по дубликату
-    # не в порядке, его ошибки были бы лишь эхом тех же проблем.
+    # Путь зависит от остальных полей: пока не исправлены названия, номера и решение
+    # по дубликату, его ошибки только повторяли бы те же проблемы.
     target = None if problems.keys() & _BEFORE_TARGET else candidate_target(candidate, chosen)
     if target and target.problems:
         problems["target_path"] = target.problems

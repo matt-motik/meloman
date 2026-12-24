@@ -647,7 +647,7 @@ class TestRunAnalysis:
 
     def test_collection_runs_outside_transaction(self, incoming, mocker):
         # Внутри transaction.atomic() Django открывает точку сохранения: тест сам
-        # обёрнут в транзакцию, поэтому считаем именно точки сохранения.
+        # обёрнут в транзакцию, поэтому считаются именно точки сохранения.
         flac(incoming, "Help!/01.flac", ALBUM="Help!")
         candidate = CandidateFactory.create(path="Help!", status=CandidateStatus.NEW)
         outside = len(connection.savepoint_ids)

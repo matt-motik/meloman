@@ -84,7 +84,7 @@ COMPILATION_CONFIDENCE = TAG_CONFIDENCE + 5
 VARIOUS_ARTISTS = "Various Artists"
 # Так сборники подписывают в имени папки: «VA - Autour de Nina (2014)».
 _VARIOUS_KEYS = frozenset({"va", "v.a.", "v/a", "various", "various artists"})
-# Текст, который пришлось перекодировать, мог исправиться не до конца.
+# Перекодированный текст мог быть исправлен не полностью.
 ENCODING_PENALTY = 10
 AGREEMENT_BONUS = 5
 MAX_CONFIDENCE = 99
@@ -226,8 +226,8 @@ def run_analysis(candidate_id: int) -> bool:
     """Разбирает кандидата, если он ждёт разбора, и пишет итог в журнал.
 
     Переход в «анализ» — условным обновлением: два воркера не разберут одного
-    кандидата дважды. Дальше две фазы. Сбор читает файлы и ходит в MusicBrainz —
-    это секунды, и транзакцию на это время не держим. Сохранение — в транзакции
+    кандидата дважды. Дальше две фазы. Сбор читает файлы и обращается к MusicBrainz:
+    это занимает секунды и выполняется вне транзакции. Сохранение — в транзакции
     и только если кандидат всё ещё в «анализе»: если за время сбора его
     отклонили или папка изменилась, свежий итог старое решение не затрёт.
     Исключение на любой фазе не роняет задачу: кандидат получает «ошибку
@@ -474,7 +474,7 @@ def _cue_tracks(
 
 
 def _check_mixed_albums(analysis: _Analysis) -> None:
-    """Файлы разных альбомов в одной папке разбирать не берёмся.
+    """Файлы разных альбомов в одной папке не разбираются.
 
     Разный исполнитель альбома при одном названии — сборник или альбом с гостями,
     это не ошибка.
@@ -671,11 +671,11 @@ def _track_variants(analysis: _Analysis) -> None:
 def _musicbrainz_variants(analysis: _Analysis) -> None:
     """Издания из MusicBrainz и варианты по отмеченному.
 
-    Ищем по лучшим локальным вариантам исполнителя и альбома. Недоступность
+    Поиск идёт по лучшим локальным вариантам исполнителя и альбома. Недоступность
     MusicBrainz разбор не останавливает: кандидат разбирается по файлам.
 
-    Если издание выбрал человек, оно остаётся выбранным, даже когда до MusicBrainz
-    не достучаться: тогда его вариантов в этот раз нет, а выбор не теряется.
+    Если издание выбрал пользователь, оно остаётся выбранным, даже если MusicBrainz
+    недоступен: вариантов от него в этот раз нет, но выбор не теряется.
     """
     kept = analysis.kept_release
     if kept is not None:
@@ -722,8 +722,8 @@ def _musicbrainz_variants(analysis: _Analysis) -> None:
     for field_name, value in values.items():
         if field_name == ProposalField.GENRE:
             value = analysis.genre(value)
-        # Издание, угаданное по числу треков, могло быть чужим: его год, страну
-        # и лейбл показываем, но не отмечаем.
+        # Издание, найденное по числу треков, может быть неверным: его год, страна
+        # и лейбл предлагаются, но не отмечаются.
         selectable = lookup.exact or field_name not in EDITION_FIELDS
         analysis.add(field_name, source, value, confidence, selectable=selectable)
     for index, title in enumerate(titles):
@@ -832,8 +832,8 @@ def _title_variant(
 
 def _save(candidate: Candidate, analysis: _Analysis) -> None:
     album_proposals = candidate.proposals.filter(track__isnull=True)
-    # Кандидата в работе разбирают заново по просьбе того, кто его взял: чей вариант
-    # он отметил по полю альбома, тот и остаётся отмеченным, если разбор его снова нашёл.
+    # Кандидат в работе разбирается заново по запросу того, кто его взял. Отмеченный им
+    # вариант поля альбома остаётся отмеченным, если разбор снова его нашёл.
     chosen = (
         {
             p.field: (p.source, p.proposed_value)
@@ -855,7 +855,7 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
     )
     best_variants = _keep_chosen(_select(analysis.variants), analysis.variants, chosen)
     as_is, candidate.kept_as_is = _kept_as_is(candidate, analysis)
-    # «Как в файле» — значит, не отмечено ничего, даже вариант, которого раньше не было.
+    # «Как в файле» означает, что не отмечен ни один вариант, в том числе новый.
     selected = [v for v in best_variants if (v.field, v.track) not in as_is]
     selected_ids = {id(v) for v in selected}
     proposals = [
@@ -894,9 +894,9 @@ def _save(candidate: Candidate, analysis: _Analysis) -> None:
     candidate.quality = analysis.quality
     candidate.musicbrainz_releases = analysis.releases
     candidate.musicbrainz_release_id = analysis.release_id
-    # Разбор, отметивший издание сам, снимает признак: выбора человека больше нет.
+    # Если разбор отметил издание сам, признак выбора пользователя снимается.
     candidate.musicbrainz_release_chosen = analysis.release_chosen
-    # Если решение по похожему альбому уже принято, альбом выбрал человек — не трогаем.
+    # Если решение по похожему альбому уже принято, выбранный альбом не изменяется.
     if not candidate.duplicate_decision:
         candidate.duplicate_album_id = analysis.similar_album_id
     candidate.fingerprint = analysis.album.fingerprint

@@ -5,7 +5,7 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
 // Без changeOrigin: бэкенд строит абсолютные ссылки на треки и обложки по Host запроса,
-// и пусть они указывают на адрес Vite, тоже идущий через прокси.
+// поэтому они указывают на адрес Vite и тоже идут через прокси.
 const backend = 'http://localhost:8000'
 
 // https://vite.dev/config/

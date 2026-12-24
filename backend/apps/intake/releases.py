@@ -6,8 +6,8 @@
 - иначе — первое с тем же числом треков. Это догадка: исполнитель и альбом
   у всех изданий одни, а год, страна и лейбл — свои, поэтому поля издания
   из такого варианта только предлагаются, но не отмечаются;
-- иначе не отмечается ничего, и предложений из MusicBrainz нет: угадывать
-  японское издание или европейское по длительностям мы не берёмся.
+- иначе не отмечается ничего, и предложений из MusicBrainz нет: определить
+  по длительностям, японское это издание или европейское, невозможно.
 """
 
 import re
@@ -35,7 +35,7 @@ from apps.users.models import User
 MUSICBRAINZ_CATALOG_CONFIDENCE = 95
 # Совпало только число треков: ниже тегов, но выше имён папки и файла.
 MUSICBRAINZ_TRACKS_CONFIDENCE = 70
-# Издание выбрал человек: дальше сопоставление точное.
+# Издание выбрано пользователем, сопоставление точное.
 CHOSEN_CONFIDENCE = 95
 
 # Поля, которые у каждого издания свои.
@@ -126,7 +126,7 @@ def look_up_chosen(
     if chosen is None:
         chosen = release_of(details)
         releases = [*releases, chosen]
-    # Отметку по правилам не берём, но предупреждение о чужом номере в тегах — да.
+    # Отметка по правилам не используется, только предупреждение о чужом номере в тегах.
     mismatch = mark_release(releases, catalog_number, track_count).mismatch
     return Lookup(releases, Marking(chosen, CHOSEN_CONFIDENCE, mismatch), details)
 
@@ -134,10 +134,9 @@ def look_up_chosen(
 def mark_release(releases: list[Release], catalog_number: str, track_count: int) -> Marking:
     """Отмечает издание по каталожному номеру или по числу треков.
 
-    Номер засчитывается, только если и треков у издания столько же. Бывает, что
-    в теги попал номер соседнего издания — того, что когда-то выбрали в
-    MusicBrainz по привычке. Такое издание существует, номер совпадает идеально,
-    но альбом не тот: тогда отмечаем по числу треков, как без номера.
+    Номер засчитывается, только если и треков у издания столько же. В теги мог
+    попасть номер соседнего издания: оно существует, номер совпадает, но альбом
+    другой. Тогда издание отмечается по числу треков, как без номера.
     """
     mismatch = None
     if catalog_number:
@@ -238,8 +237,8 @@ def choose_release(candidate: Candidate, user: User, release_id: str) -> None:
         workflow.ensure_editable(locked, user)
         before = str(locked.musicbrainz_release_id or "")
         if before == details.id:
-            # То же издание, что отметил разбор, но теперь его выбрал человек:
-            # повторный разбор должен его оставить.
+            # То же издание, что отметил разбор, но теперь оно выбрано пользователем:
+            # повторный разбор должен его сохранить.
             if not locked.musicbrainz_release_chosen:
                 locked.musicbrainz_release_chosen = True
                 locked.save(update_fields=["musicbrainz_release_chosen", "updated_at"])
@@ -293,7 +292,7 @@ def release_of(details: ReleaseDetails) -> Release:
 
 
 def _archive_cover(release_id: str) -> CoverArt | None:
-    """Обложка нового издания. Архив не ответил — считаем, что обложки нет: выбору это не помеха."""
+    """Обложка нового издания. Если архив не ответил, считается, что обложки нет."""
     try:
         return front_cover(release_id)
     except CoverArtError:

@@ -87,11 +87,11 @@ def _folders_of(incoming: Path, path: str) -> list[str]:
     if album is not None:
         folders = album.folders
     elif (incoming / path).is_dir():
-        # Аудио из папки уже убрали, а она сама осталась — переносим, что есть.
+        # Аудио в папке уже нет, но сама папка осталась: переносится то, что есть.
         folders = [path]
     else:
         return []
-    # Подпапки дисков (`Альбом/CD1`) уедут вместе с папкой альбома.
+    # Подпапки дисков (`Альбом/CD1`) переносятся вместе с папкой альбома.
     return [f for f in folders if not any(f.startswith(f"{other}/") for other in folders)]
 
 
