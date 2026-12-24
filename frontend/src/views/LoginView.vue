@@ -77,13 +77,13 @@ async function submit() {
           Скачал.<br />Разобрал.<br />Играет.
         </h2>
         <p class="hidden text-base leading-relaxed opacity-95 sm:block">
-          Порядок в lossless-коллекции на домашнем NAS. Новая музыка попадает в Incoming, вы
-          проверяете теги и исполнителя, Meloman раскладывает альбом в коллекцию, и LMS сразу его
-          видит.
+          Порядок в lossless-коллекции на домашнем NAS. Новая музыка попадает во «Входящие», вы
+          проверяете теги и исполнителя, Meloman раскладывает альбом в коллекцию, и он сразу
+          появляется на стримере.
         </p>
       </div>
       <p class="hidden font-mono text-[13px] font-medium opacity-90 sm:block">
-        Incoming → проверка → Collection → LMS
+        Входящие → Разбор → Коллекция → Стример
       </p>
     </section>
 

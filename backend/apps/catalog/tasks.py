@@ -102,7 +102,8 @@ def rescan_lms(self: Task[[], None]) -> None:
     cache.delete(LMS_PENDING_KEY)
 
 
-@shared_task(bind=True)
+# Число попыток не ограничено: коллекция бывает занята дольше, чем длятся три попытки по умолчанию.
+@shared_task(bind=True, max_retries=None)
 def sync_album_files(self: Task[[int], None], album_id: int) -> None:
     """Приводит папку и файлы альбома к записям в базе: имена по шаблону и теги.
 
@@ -112,7 +113,7 @@ def sync_album_files(self: Task[[int], None], album_id: int) -> None:
     """
     with collection_lock() as acquired:
         if not acquired:
-            raise self.retry(countdown=SYNC_RETRY_SECONDS, max_retries=None)
+            raise self.retry(countdown=SYNC_RETRY_SECONDS)
         album = Album.objects.active().select_related("artist").filter(pk=album_id).first()
         if album is not None:
             _sync(album)
