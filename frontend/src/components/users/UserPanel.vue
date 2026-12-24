@@ -18,7 +18,7 @@ import RightsFields from './RightsFields.vue'
 
 type User = components['schemas']['User']
 
-// user = null — создаём нового
+// user = null — создание нового
 const props = defineProps<{
   user: User | null
   roles: string[]

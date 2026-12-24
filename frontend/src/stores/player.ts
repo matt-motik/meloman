@@ -45,7 +45,7 @@ export const usePlayerStore = defineStore('player', () => {
     retried = false
     const track = current.value
     if (!track?.audioUrl) {
-      // Играть нечего: без этого продолжал бы звучать прошлый трек
+      // У трека нет ссылки: без остановки продолжал бы звучать прошлый трек
       audio.pause()
       audio.removeAttribute('src')
       audio.load()
@@ -62,7 +62,7 @@ export const usePlayerStore = defineStore('player', () => {
   audio.addEventListener('timeupdate', () => {
     position.value = Math.max(0, audio.currentTime - startSec())
     const end = endSec()
-    // Следующий трек образа лежит в том же файле: останавливаемся на границе сами
+    // Следующий трек образа лежит в том же файле, поэтому граница проверяется вручную
     if (end !== null && audio.currentTime >= end) next()
   })
   audio.addEventListener('ended', () => next())
@@ -72,7 +72,7 @@ export const usePlayerStore = defineStore('player', () => {
     const track = current.value
     playing.value = false
     if (!track?.reload || retried) return
-    // Ссылка могла устареть: берём свежую и пробуем ещё раз, но только один раз
+    // Ссылка могла устареть: запрашивается новая, повтор только один
     retried = true
     const url = await track.reload()
     if (!url || current.value !== track) return

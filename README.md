@@ -1369,9 +1369,9 @@ TOTAL                               6719      0   1514      0   100%
 | [**`apps/audio/names.py`**](docs/api/apps/audio/names.md) | | |
 | | [📦 NamePattern](docs/api/apps/audio/names.md#namepattern) | Шаблон имени и его достоверность. |
 | | [📦 QualityMarker](docs/api/apps/audio/names.md#qualitymarker) | Пометка качества из имени: что заявлено, чтобы сверить с файлами. |
-| | [📦 FolderName](docs/api/apps/audio/names.md#foldername) | Что удалось понять из имени папки альбома. |
+| | [📦 FolderName](docs/api/apps/audio/names.md#foldername) | Данные из имени папки альбома. |
 | | [📦 ArtistFolderName](docs/api/apps/audio/names.md#artistfoldername) | Имя папки исполнителя: `Sirenia [restored]` → «Sirenia» и издание «restored». |
-| | [📦 FileName](docs/api/apps/audio/names.md#filename) | Что удалось понять из имени аудиофайла (без расширения). |
+| | [📦 FileName](docs/api/apps/audio/names.md#filename) | Данные из имени аудиофайла (без расширения). |
 | | [🔧 parse_folder_name](docs/api/apps/audio/names.md#parse_folder_name) | Разбирает имя папки альбома. |
 | | [🔧 parse_artist_folder](docs/api/apps/audio/names.md#parse_artist_folder) | Разбирает имя папки исполнителя: хвосты в скобках — это издание, а не имя. |
 | | [🔧 parse_file_name](docs/api/apps/audio/names.md#parse_file_name) | Разбирает имя аудиофайла без расширения. |
@@ -1583,7 +1583,7 @@ TOTAL                               6719      0   1514      0   100%
 | | [⚙️ ServiceSettingsSerializer.get_folders](docs/api/apps/core/serializers.md#servicesettingsserializer-get_folders) | Состояние каждой папки из настроек. |
 | [**`apps/intake/adding.py`**](docs/api/apps/intake/adding.md) | | |
 | | [📦 AddingError](docs/api/apps/intake/adding.md#addingerror) | Добавить альбом нельзя; сообщение — для человека. |
-| | [🔧 add_candidate](docs/api/apps/intake/adding.md#add_candidate) | Добавляет принятого кандидата в коллекцию или откатывает всё, если не вышло. |
+| | [🔧 add_candidate](docs/api/apps/intake/adding.md#add_candidate) | Добавляет принятого кандидата в коллекцию или откатывает все изменения при ошибке. |
 | [**`apps/intake/analysis.py`**](docs/api/apps/intake/analysis.md) | | |
 | | [🔧 run_analysis](docs/api/apps/intake/analysis.md#run_analysis) | Разбирает кандидата, если он ждёт разбора, и пишет итог в журнал. |
 | | [🔧 reset_stuck](docs/api/apps/intake/analysis.md#reset_stuck) | Возвращает в очередь кандидатов, чей разбор оборвался вместе с воркером. |
@@ -1790,7 +1790,7 @@ TOTAL                               6719      0   1514      0   100%
 | | [📦 ReleaseDetails](docs/api/apps/integrations/musicbrainz.md#releasedetails) | Подробности релиза для предложений по полям. |
 | | [🔧 search_releases](docs/api/apps/integrations/musicbrainz.md#search_releases) | Ищет издания альбома. |
 | | [🔧 get_release](docs/api/apps/integrations/musicbrainz.md#get_release) | Получает релиз с треками, группой релиза, лейблом и жанрами. |
-| | [🔧 user_agent](docs/api/apps/integrations/musicbrainz.md#user_agent) | Как мы представляемся внешним сервисам: программа, версия и контакт. |
+| | [🔧 user_agent](docs/api/apps/integrations/musicbrainz.md#user_agent) | User-Agent для внешних сервисов: программа, версия и контакт. |
 | [**`apps/reports/apps.py`**](docs/api/apps/reports/apps.md) | | |
 | | [📦 ReportsConfig](docs/api/apps/reports/apps.md#reportsconfig) | Сообщения пользователей об ошибках в альбомах и треках. |
 | [**`apps/reports/filters.py`**](docs/api/apps/reports/filters.md) | | |

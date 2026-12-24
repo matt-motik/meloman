@@ -14,7 +14,7 @@ export type Query = Record<
 interface Options {
   query?: Query
   body?: unknown
-  // false — запрос без токена (вход и обновление): просроченный токен там только мешает
+  // false — запрос без токена (вход и обновление): просроченный токен там не нужен
   auth?: boolean
 }
 
@@ -170,7 +170,7 @@ async function doRefresh(): Promise<void> {
   }
   const body = response ? await readBody(response) : null
   const error = new ApiError(response?.status ?? 401, body)
-  // Сбой сети или сервера — не повод разлогинивать: refresh-токен при этом остался действующим.
+  // При сбое сети или сервера выход не выполняется: refresh-токен остался действующим.
   if (response && response.status >= 500) throw error
   tokens.clear()
   onSignedOut()
@@ -188,7 +188,7 @@ async function request<T>(method: string, path: string, options: Options = {}): 
     sentWith !== null &&
     (body as { code?: string } | null)?.code === 'token_not_valid'
   ) {
-    // Токен уже сменил другой запрос: второй раз обновлять не надо, refresh-токен одноразовый.
+    // Если токен уже сменил другой запрос, обновление не требуется: refresh-токен одноразовый.
     if (tokens.access() === sentWith) await refreshTokens()
     response = await send(method, path, options)
     body = await readBody(response)

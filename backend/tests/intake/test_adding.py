@@ -370,7 +370,7 @@ class TestOtherFiles:
             "Help!/notes.txt",
             # Имя cover.jpg в корне занимает обложка, а без неё такого файла нет.
             "Help!/cover.JPG",
-            # Эти файлы после нарезки и новых тегов врут или не нужны.
+            # Эти файлы после нарезки и записи новых тегов неверны или не нужны.
             "Help!/Help!.cue",
             "Help!/old.cue~",
             "Help!/list.m3u",
@@ -1512,7 +1512,7 @@ class TestRollback:
 
         adding.add_candidate(candidate.pk)
 
-        # Чужой статус не трогаем, но файлы на местах, а в журнале причина.
+        # Чужой статус не изменяется, файлы на местах, причина записана в журнал.
         candidate.refresh_from_db()
         assert candidate.status == CandidateStatus.ADDING
         assert candidate.backup_path == ""
@@ -1621,11 +1621,11 @@ class TestRollbackFails:
 class TestCrashRecovery:
     @pytest.fixture
     def crashed(self, folders, anna, image_flac, mocker):
-        """Воркер погиб посреди сборки: исходные файлы лежат в бэкапе, а Incoming пуст."""
+        """Воркер завершился посреди сборки: исходные файлы лежат в бэкапе, а Incoming пуст."""
         put_image(folders, "Rock/BEATLES - Помощь!", image_flac)
         beatles = ArtistFactory.create(name="The Beatles")
         candidate = adding_candidate(anna, "Rock/BEATLES - Помощь!", beatles)
-        # Воркер погиб: ни откат, ни очистка не выполняются.
+        # Воркер аварийно завершился: ни откат, ни очистка не выполняются.
         mocker.patch.object(adding, "_build", side_effect=KeyboardInterrupt)
         with pytest.raises(KeyboardInterrupt):
             adding.add_candidate(candidate.pk)
@@ -1719,7 +1719,7 @@ class TestCrashRecovery:
     def test_crash_before_anything_moved(self, folders, anna):
         put_tracks(folders, "Help!")
         candidate = adding_candidate(anna, "Help!", name="The Beatles")
-        # Путь бэкапа записан, а папки ещё нет: воркер погиб между этим и переносом.
+        # Путь бэкапа записан, а папки ещё нет: воркер завершился до переноса.
         Candidate.objects.filter(pk=candidate.pk).update(backup_path="2020-01-01/777")
 
         adding.add_candidate(candidate.pk)

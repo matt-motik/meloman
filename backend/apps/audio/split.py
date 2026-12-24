@@ -157,7 +157,7 @@ def _md5(source: Path, trim: str | None = None) -> str:
 
 
 def _ffmpeg(*args: str) -> str:
-    """Запускает ffmpeg и возвращает его вывод; ошибки — по-человечески."""
+    """Запускает ffmpeg и возвращает его вывод; ошибки — текстом для пользователя."""
     binary = settings.FFMPEG_BINARY
     command = [binary, "-nostdin", "-hide_banner", "-loglevel", "error", *args]
     try:

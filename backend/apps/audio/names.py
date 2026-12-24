@@ -57,7 +57,7 @@ COUNTRIES = {
     "worldwide": "XW",
 }
 
-# Слова, по которым ясно, что в скобках описание издания, а не лейбл.
+# Признаки того, что в скобках описание издания, а не лейбл.
 EDITION_WORDS = re.compile(
     r"\b(?:re-?master(?:ed)?|remix(?:ed)?|deluxe|edition|limited|special|expanded|anniversary"
     r"|bonus|restored|re-?issue|versions?|live|mono|stereo|single|complete|sessions?|promo"
@@ -109,8 +109,8 @@ _REISSUE_WORDS = re.compile(
 _TAIL_GROUP = re.compile(r"[(\[{](?P<text>[^()\[\]{}]*)[)\]}]$")
 # Имя, обрезанное по длине пути: скобка открыта, но не закрыта.
 _TAIL_UNCLOSED = re.compile(r"[(\[{](?P<text>[^()\[\]{}]*)$")
-# Без скобок в конце имени узнаём только однозначные пометки: «Opus», «Web»
-# или «Wave» вполне могут оказаться последним словом названия альбома.
+# Без скобок в конце имени распознаются только однозначные пометки: «Opus», «Web»
+# или «Wave» могут быть последним словом названия альбома.
 _BARE_ATOM = (
     r"(?:shm-)?sacd(?:-(?:iso|dff|dsf))?|hi-?res|lossless|wavpack|flac|wv|alac|aac|mp3|dsf|dff"
     r"|ds[dt]\d{0,3}|\d{2}\s*b(?:it)?(?:\s*[-/]\s*\d{2,3}(?:[.,]\d{1,2})?\s*(?:khz)?)?"
@@ -183,7 +183,7 @@ FOLDER_PATTERNS = [
         re.compile(rf"^(?P<album>.+?)\s*{_BRACKET_YEAR}$"),
         FOLDER_CONFIDENCE - 10,
     ),
-    # Без года не понять, где исполнитель, а где альбом с тире в названии.
+    # Без года невозможно определить, где исполнитель, а где альбом с тире в названии.
     NamePattern(
         "Исполнитель - Альбом",
         re.compile(rf"^(?P<artist>.+?){_SEP}(?P<album>.+)$"),
@@ -250,7 +250,7 @@ class QualityMarker:
 
 @dataclass
 class FolderName:
-    """Что удалось понять из имени папки альбома.
+    """Данные из имени папки альбома.
 
     Attributes:
         artist: Исполнитель, если есть в имени.
@@ -296,7 +296,7 @@ class ArtistFolderName:
 
 @dataclass
 class FileName:
-    """Что удалось понять из имени аудиофайла (без расширения).
+    """Данные из имени аудиофайла (без расширения).
 
     Attributes:
         title: Название трека.
@@ -342,7 +342,7 @@ def parse_folder_name(name: str) -> FolderName:
     result.album = album.strip() or groups["album"].strip()
     result.year = int(groups["year"]) if groups.get("year") else None
     result.pattern = pattern.name
-    # Издание правит человек, поэтому «_» считается только в исполнителе и альбоме.
+    # Издание проверяется вручную, поэтому «_» учитывается только в исполнителе и альбоме.
     result.has_replaced_chars = bool(_REPLACED.search(f"{result.artist} {result.album}"))
     result.confidence = pattern.confidence - (
         REPLACED_CHARS_PENALTY if result.has_replaced_chars else 0
@@ -429,14 +429,14 @@ def parse_quality(text: str) -> QualityMarker | None:
     value = text.strip()
     if not QUALITY_RE.fullmatch(value):
         return None
-    # Голые числа вроде «(24)» — не пометка, мало ли что это. Исключение —
-    # привычная пара «разрядность-частота»: «24-96», «16-44.1».
+    # Числа без пояснений вроде «(24)» пометкой не считаются. Исключение —
+    # пара «разрядность-частота»: «24-96», «16-44.1».
     if not re.search(r"[^\W\d_]", value) and not _RATE_PAIR.fullmatch(value):
         return None
     lowered = value.lower()
     marker = QualityMarker(value)
     for word in re.findall(r"[a-z0-9]+", lowered.replace("-", " ")):
-        # «DSD256» и «DST128» — это DSD; «MP3» с цифрой в имени — сам по себе.
+        # У «DSD256» и «DST128» цифры в конце отбрасываются, у «MP3» они часть названия.
         name = word if word in _FORMAT_WORDS else re.sub(r"\d+$", "", word)
         if name in _FORMAT_WORDS:
             marker.format = _FORMAT_WORDS[name]
@@ -497,7 +497,7 @@ def _classify_group(text: str, result: FolderName) -> str:
     """Разбирает текст скобок и возвращает то, что относится к изданию.
 
     Пометки качества и номер диска запоминаются в `result`. Пометка может
-    стоять и среди описания издания — «(2021, EU, DST128)»: её убираем,
+    стоять и среди описания издания — «(2021, EU, DST128)»: она удаляется,
     остальное остаётся изданием.
     """
     if quality := parse_quality(text):
@@ -572,11 +572,11 @@ def _is_catalog(text: str) -> bool:
     if not match:
         return False
     digits = sum(char.isdigit() for char in text)
-    # Год и годы записи «1996-1997» похожи на номер, но номером не бывают.
+    # Год и годы записи «1996-1997» похожи на номер, но им не являются.
     return digits >= 4 and not _YEARS.fullmatch(text.strip())
 
 
 def _has_words(text: str) -> bool:
-    """Останется ли после отрезания хоть одно слово: «2005 - Opus» не трогаем."""
+    """Останется ли после отрезания хоть одно слово: «2005 - Opus» не изменяется."""
     last = re.split(_SEP, text.strip(" -–—"))[-1]
     return bool(re.search(r"[^\W\d_]", last))

@@ -10,7 +10,7 @@ function json(status: number, body?: unknown): Response {
 
 const notValid = { detail: 'Token is invalid', code: 'token_not_valid' }
 
-// Response читается один раз, поэтому на каждый вызов отдаём новый
+// Response читается один раз, поэтому на каждый вызов создаётся новый
 function respond(status: number, body?: unknown) {
   fetchMock.mockImplementation(async () => json(status, body))
 }

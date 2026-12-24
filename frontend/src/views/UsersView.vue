@@ -26,7 +26,7 @@ const panelOpen = computed(() => creating.value || selected.value !== null)
 
 onMounted(async () => {
   try {
-    // Пользователей немного, поэтому берём всех одной страницей
+    // Пользователей немного, поэтому все загружаются одной страницей
     const [list, roleList, permissionList] = await Promise.all([
       api.get<components['schemas']['PaginatedUserList']>('users', { page_size: 200 }),
       api.get<components['schemas']['Role'][]>('roles'),

@@ -1,6 +1,6 @@
 """Разбор CUE: альбом одним файлом (или несколькими) и время начала каждого трека.
 
-Формат простой, поэтому разбор свой. Читаем только то, что нужно приёмке:
+Формат простой, поэтому разбор свой. Читается только то, что нужно приёмке:
 `PERFORMER`, `TITLE`, `REM DATE`, `REM GENRE`, `REM DISCNUMBER`, `CATALOG`,
 `FILE`, `TRACK nn AUDIO` и `INDEX`. Остальное (`FLAGS`, `ISRC`, `REM COMMENT`,
 мусорные строки) пропускается — скачанные CUE редко бывают чистыми.
@@ -171,7 +171,7 @@ def parse_cue(text: str) -> CueSheet:
     sheet = CueSheet()
     current_file: CueFile | None = None
     track: CueTrack | None = None
-    # Дорожка с данными (MODE1 на CD Extra) — не аудио, её строки пропускаем.
+    # Дорожка с данными (MODE1 на CD Extra) — не аудио, её строки пропускаются.
     in_data_track = False
 
     for line_number, line in enumerate(text.lstrip("﻿").splitlines(), 1):
@@ -435,7 +435,7 @@ def _unquote(value: str) -> str:
 
 
 def _stem(name: str) -> str:
-    # Разделитель путей в CUE бывает виндовым: «CD1\album.wav».
+    # В CUE встречается разделитель путей Windows: «CD1\album.wav».
     return PurePosixPath(name.replace("\\", "/")).stem.casefold()
 
 

@@ -395,7 +395,7 @@ class TestReparseKeepsChosenRelease:
         assert candidate.musicbrainz_release_chosen
         assert candidate.musicbrainz_releases == before
         assert IssueCode.MUSICBRAINZ_UNAVAILABLE in [i["code"] for i in candidate.parse_errors]
-        # Старые варианты не держим: треки собраны заново, их названия не сопоставить.
+        # Старые варианты не сохраняются: треки собраны заново, их названия не сопоставить.
         assert not candidate.proposals.filter(source=ProposalSource.MUSICBRAINZ).exists()
 
     def test_turned_off_musicbrainz_keeps_choice(self, in_work, choose, reparse, settings):

@@ -15,7 +15,7 @@ export const useInboxStore = defineStore('inbox', () => {
       const page = await api.get<CandidatePage>('candidates', { status: 'ready', page_size: 1 })
       ready.value = page.count
     } catch {
-      // Счётчик не критичен: ошибка запроса не должна пугать уведомлением
+      // Счётчик не критичен: уведомление об ошибке не показывается
     }
   }
 

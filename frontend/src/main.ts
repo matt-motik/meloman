@@ -13,8 +13,8 @@ const app = createApp(App)
 app.use(createPinia())
 app.use(router)
 
-// Токены не обновились: показываем вход и запоминаем, куда вернуться.
-// Пока идёт первая навигация (у маршрута нет имени), вход подставит router-guard.
+// Если токены не обновились, открывается экран входа, а текущий адрес запоминается.
+// При первой навигации (у маршрута нет имени) вход открывает router-guard.
 setSignedOutHandler(() => {
   useAuthStore().reset()
   const route = router.currentRoute.value

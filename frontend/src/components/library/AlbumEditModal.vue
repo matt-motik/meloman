@@ -49,7 +49,7 @@ const rowError = (id: number) =>
 const pick = (source: Record<string, unknown>, keys: string[]): Row =>
   Object.fromEntries(keys.map((key) => [key, (source[key] ?? '') as string | number]))
 
-// Значения полей по карточке: с ними сравниваем, чтобы отправить только изменённое
+// Значения полей по карточке: нужны для сравнения, чтобы отправить только изменённое
 function current() {
   const { album } = props
   const tracks = album.discs.flatMap((d) =>
@@ -122,7 +122,7 @@ async function save() {
     }
   }
   saving.value = false
-  // Карточку родитель перечитает: следующее сравнение пойдёт уже с сохранённым
+  // Карточку перечитывает родитель: следующее сравнение будет с сохранёнными значениями
   if (touched) emit('saved')
   if (!failed) open.value = false
 }

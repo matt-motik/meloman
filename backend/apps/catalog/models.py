@@ -56,8 +56,9 @@ LOSSLESS_FORMATS = frozenset(
         AudioFormat.WAVPACK,
     }
 )
-# Что играют все браузеры, и Content-Type для них. ALAC и AIFF играет только Safari,
-# а APE, WavPack и DSD — никто. AAC у нас лежит только в `.m4a`, то есть в контейнере MP4.
+# Форматы, которые воспроизводят все браузеры, и Content-Type для них. ALAC и AIFF
+# воспроизводит только Safari, а APE, WavPack и DSD — ни один браузер. AAC хранится
+# только в `.m4a`, то есть в контейнере MP4.
 PLAYABLE_TYPES: dict[str, str] = {
     AudioFormat.FLAC: "audio/flac",
     AudioFormat.WAV: "audio/wav",
@@ -363,8 +364,8 @@ class Track(TimeStampedModel, AudioProperties):
         help_text="Как пишется в тег: «Daft Punk feat. Pharrell Williams».",
     )
     genre = models.CharField("жанр", max_length=100, blank=True, db_index=True)
-    # Не уникален: трек альбома из корзины хранит прежний путь, а на этом месте уже лежит
-    # новый альбом. Пути не путаются: папки активных альбомов уникальны.
+    # Не уникален: трек альбома из корзины хранит прежний путь, а по нему может лежать
+    # новый альбом. Конфликта нет, так как папки активных альбомов уникальны.
     path = models.CharField("файл", max_length=1000, db_index=True)
 
     class Meta:
