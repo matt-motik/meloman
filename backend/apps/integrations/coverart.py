@@ -53,7 +53,7 @@ def front_cover(release_id: str) -> CoverArt | None:
         return None
     url = f"{settings.COVERART_URL.rstrip('/')}/release/{release_id}/"
     try:
-        # Архив отвечает перенаправлением на список картинок, поэтому следуем за ним.
+        # Архив отвечает перенаправлением на список картинок, поэтому `follow_redirects`.
         response = httpx.get(
             url,
             headers={"User-Agent": user_agent(), "Accept": "application/json"},
@@ -107,5 +107,5 @@ def download(url: str) -> bytes:
 
 
 def _https(url: str) -> str:
-    # Архив отдаёт адреса с http://, а сайт открыт по https: смешанное содержимое браузер режет.
+    # Архив отдаёт адреса с http://, а на сайте с https браузер блокирует смешанное содержимое.
     return url.replace("http://", "https://", 1)

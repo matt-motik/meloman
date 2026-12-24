@@ -20,7 +20,7 @@ export const useToastsStore = defineStore('toasts', () => {
   function show(kind: Toast['kind'], text: string) {
     const id = ++lastId
     items.value.push({ id, kind, text })
-    // Ошибку читают дольше, чем «Готово»
+    // Ошибка показывается дольше, чем «Готово»
     window.setTimeout(() => drop(id), kind === 'err' ? 8000 : 4500)
   }
 
@@ -30,7 +30,7 @@ export const useToastsStore = defineStore('toasts', () => {
 
   /**
    * Показывает ошибку API. Бэкенд пишет `detail` по-русски и объясняет причину
-   * (например, кто занял кандидата), поэтому показываем его.
+   * (например, кто занял кандидата), поэтому показывается он.
    * Исключение — 401: там английский текст simplejwt.
    */
   function apiError(error: unknown, fallback = 'Не удалось выполнить действие') {

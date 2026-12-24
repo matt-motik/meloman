@@ -9,7 +9,7 @@ type TokenPair = components['schemas']['TokenPair']
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<Profile | null>(null)
-  // Токены лежат в localStorage и не реактивны, поэтому признак входа держим отдельно.
+  // Токены хранятся в localStorage и не реактивны, поэтому признак входа хранится отдельно.
   const signedIn = ref(tokens.has())
 
   const displayName = computed(() => {
@@ -49,7 +49,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       if (refresh) await api.post('auth/logout', { refresh })
     } catch {
-      // Токен мог уже протухнуть: выходим в любом случае
+      // Срок действия токена мог истечь: выход выполняется в любом случае
     }
     tokens.clear()
     reset()

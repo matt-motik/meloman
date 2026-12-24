@@ -47,7 +47,7 @@ def trash_album(album: Album, user: User) -> None:
     Raises:
         OSError: Папку перенести не удалось. Запись альбома при этом не меняется.
     """
-    # Папки на диске уже может не быть: альбом всё равно уходит, `trash_path` остаётся пустым.
+    # Если папки на диске уже нет, альбом переносится в корзину с пустым `trash_path`.
     trash_path = move_album_to_trash(album) or ""
     message = f"Альбом «{album}» перенесён в корзину."
     if not trash_path:
@@ -254,7 +254,7 @@ def purge(album_ids: list[int], candidate_ids: list[int], user: User) -> tuple[i
             _delete_folder(trash, candidate.trash_path)
             candidate.trash_path = ""
             candidate.save(update_fields=["trash_path", "updated_at"])
-        # Имена берём до удаления: у удалённых записей их уже не спросить.
+        # Имена считываются до удаления, так как после него они недоступны.
         names = [str(album) for album in albums]
         Album.objects.filter(pk__in=[album.pk for album in albums]).delete()
         _delete_orphan_artists({album.artist_id for album in albums})
@@ -304,6 +304,7 @@ def _delete_orphan_artists(artist_ids: set[int]) -> None:
     """Удаляет исполнителей с отметкой удаления, у которых не осталось альбомов."""
     orphans = Artist.objects.trashed().filter(pk__in=artist_ids, albums__isnull=True)
     orphan_ids = list(orphans.values_list("pk", flat=True))
-    # Связи с чужими треками («feat.») защищены от удаления исполнителя — снимаем их сами.
+    # Связи с чужими треками («feat.») защищены от удаления исполнителя, поэтому
+    # удаляются отдельно.
     TrackArtist.objects.filter(artist_id__in=orphan_ids).delete()
     Artist.objects.filter(pk__in=orphan_ids).delete()

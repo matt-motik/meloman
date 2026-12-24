@@ -114,7 +114,7 @@ router.beforeEach(async (to) => {
     try {
       await auth.loadProfile()
     } catch (error) {
-      // 401 здесь значит, что обновить токены не вышло: клиент их уже стёр
+      // 401 здесь означает, что обновить токены не удалось: клиент их уже удалил
       if (!(error instanceof ApiError && error.status === 401)) useToastsStore().apiError(error)
       auth.reset()
       return { name: 'login', query: { next: to.fullPath } }

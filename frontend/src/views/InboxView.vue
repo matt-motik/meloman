@@ -61,7 +61,7 @@ async function load() {
       ordering: filter.value.key === 'closed' ? '-updated_at' : undefined,
     })
   } catch (error) {
-    // Страницы больше нет (например, очередь уменьшилась) — вернёмся на первую
+    // Страницы больше нет (например, очередь уменьшилась): возврат на первую
     if (error instanceof ApiError && error.status === 404 && route.query.page) set({})
     else if (!page.value) toasts.apiError(error)
   } finally {
@@ -83,7 +83,7 @@ async function startScan() {
     await api.post('scan')
     toasts.ok('Сканирование запущено')
     if (scan.value) scan.value = { ...scan.value, running: true }
-    // Маленькая папка сканируется быстрее, чем пройдёт первый опрос: список всё равно перечитать
+    // Небольшая папка сканируется быстрее первого опроса: список перечитывается в любом случае
     wasActive = true
   } catch (error) {
     toasts.apiError(error)

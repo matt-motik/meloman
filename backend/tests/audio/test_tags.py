@@ -364,7 +364,7 @@ class TestReadPicture:
         assert read_picture(make_flac(tmp_path / "01.flac", {"ARTIST": "Queen"})) is None
 
     def test_vorbis_comment_picture_is_not_read(self, tmp_path):
-        # Старая запись COVERART у FLAC — в тегах, а не блоком: её только отмечаем как обложку.
+        # Старая запись COVERART у FLAC хранится в тегах, а не блоком: картинка не читается.
         assert read_picture(make_flac(tmp_path / "01.flac", {"COVERART": "/9j/4AAQ"})) is None
 
     def test_ogg(self, encoded):

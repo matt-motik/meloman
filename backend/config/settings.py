@@ -137,11 +137,11 @@ CACHES = {
 
 CELERY_BROKER_URL = REDIS_URL
 CELERY_TIMEZONE = TIME_ZONE
-# Результаты задач никто не читает: итоги сканирования пишутся в журнал.
+# Результаты задач не используются: итоги сканирования пишутся в журнал.
 CELERY_TASK_IGNORE_RESULT = True
 CELERY_BEAT_SCHEDULE = {
     # Интервал сканирования хранится в настройках сервиса и меняется без
-    # перезапуска, поэтому beat раз в минуту спрашивает, не пора ли.
+    # перезапуска, поэтому beat раз в минуту проверяет, пора ли сканировать.
     "scan-tick": {"task": "apps.intake.tasks.scan_tick", "schedule": 60.0},
     "flush-expired-tokens": {
         "task": "apps.users.tasks.flush_expired_tokens",
@@ -154,7 +154,7 @@ MUSICBRAINZ_URL = env.str("MUSICBRAINZ_URL", default="https://musicbrainz.org/ws
 MUSICBRAINZ_CONTACT = env.str(
     "MUSICBRAINZ_CONTACT", default="https://github.com/matt-motik/meloman"
 )
-# Обложки издания берутся из Cover Art Archive; при выключенном MusicBrainz его тоже не спрашиваем.
+# Обложки издания берутся из Cover Art Archive. При выключенном MusicBrainz он не используется.
 COVERART_URL = env.str("COVERART_URL", default="https://coverartarchive.org/")
 
 # ffmpeg режет образы с CUE на треки. По умолчанию ищется в PATH.

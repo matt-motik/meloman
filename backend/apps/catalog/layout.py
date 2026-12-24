@@ -20,7 +20,7 @@ from apps.core.files import replace_unsafe, safe_name
 _TRACK_FIELDS = frozenset({"disc", "track", "title"})
 _SEPARATORS = " -_–—"
 _BRACKETS = {"(": ")", "[": "]"}
-# Что просить заполнить, когда часть пути получилась пустой.
+# Подсказка, что необходимо заполнить, если часть пути получилась пустой.
 _HINTS = {
     "artist": "исполнителя",
     "album": "название альбома",
@@ -172,7 +172,7 @@ def build_layout(
 
 def _parse(template: str) -> list[_Component]:
     parts = []
-    # Режем по «/» до разбора: слэш в значении подстановки пути не делит, а в шаблоне — делит.
+    # Разделение по «/» до разбора: слэш в шаблоне делит путь, а в значении подстановки — нет.
     for source in template.split("/"):
         literals = [""]
         fields = []

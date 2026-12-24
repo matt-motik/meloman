@@ -100,7 +100,7 @@ def merge_problems(source: Artist, target: Artist) -> list[str]:
         if twin.exists():
             problems.append(f"У «{target}» уже есть «{album.title}» с тем же изданием и качеством.")
         else:
-            # Раскладка берёт имя из исполнителя альбома: подставляем эталон, не сохраняя.
+            # Раскладка берёт имя из исполнителя альбома: эталон подставляется без сохранения.
             album.artist = target
             problems += layout_problems(album)
     return list(dict.fromkeys(problems))
@@ -123,7 +123,7 @@ def merge_artists(source: Artist, target: Artist) -> set[int]:
         ID альбомов, чьи папки, файлы и теги надо привести к имени эталона: перешедшие
         альбомы не из корзины и альбомы треков, у которых изменился исполнитель.
     """
-    # Треки находятся по связи со слитым, поэтому строка меняется, пока связь не переехала.
+    # Треки находятся по связи со слитым исполнителем, поэтому строка меняется до её переноса.
     album_ids = artist_album_ids(source) | replace_display(source, source.name, target.name)
     Album.objects.filter(artist=source).update(artist=target)
     # Трек, у которого эталон уже есть, второй раз его не получает.
@@ -131,7 +131,7 @@ def merge_artists(source: Artist, target: Artist) -> set[int]:
     TrackArtist.objects.filter(artist=source, track__in=credited).delete()
     TrackArtist.objects.filter(artist=source).update(artist=target)
     ArtistAlias.objects.filter(artist=source).update(artist=target)
-    # Иначе кандидат во Входящих молча потерял бы выбранного исполнителя.
+    # Иначе у кандидата во Входящих пропадёт выбранный исполнитель.
     Candidate.objects.filter(chosen_artist=source).update(chosen_artist=target)
     add_alias(target, source.name)
     source.delete()

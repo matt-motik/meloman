@@ -144,17 +144,18 @@ def relayout_album(album: Album) -> bool:
             album.path = folder
             album.save(update_fields=["path", "updated_at"])
     except Exception:
-        # Не только диск: если не записалась база, файлы тоже должны вернуться на места.
+        # Файлы возвращаются на место не только при ошибке диска, но и при ошибке базы.
         for source, destination in reversed(done):
             _rename(destination, source)
-            # И созданные при переименовании папки: новая папка исполнителя осталась бы пустой.
+            # Удаляются и созданные при переименовании папки, иначе останется пустая папка
+            # исполнителя.
             _tidy(destination, collection)
         raise
     return True
 
 
 def _rename(source: Path, destination: Path) -> None:
-    # Родителей создаём и при откате: опустевшие папки к тому времени могли удалиться.
+    # Родительские папки создаются и при откате: пустые к этому времени могли быть удалены.
     destination.parent.mkdir(parents=True, exist_ok=True)
     source.rename(destination)
 

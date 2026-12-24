@@ -224,7 +224,7 @@ def generate_project_structure() -> str:
             branch = "└── " if is_last else "├── "
             suffix = "/" if item.is_dir() else ""
             lines.append(f"{prefix}{branch}{item.name}{suffix}")
-            # Папку docs/api не разворачиваем: там только сгенерированные файлы
+            # Папка docs/api не разворачивается: там только сгенерированные файлы
             if (
                 item.is_dir()
                 and item.relative_to(PROJECT_ROOT).as_posix() != DOCS_OUTPUT_DIR.as_posix()

@@ -131,7 +131,7 @@ def _sync(album: AlbumFolder, candidate: Candidate | None, settled_before: float
         return Outcome.UNCHANGED
 
     if candidate.status not in REPARSE_STATUSES:
-        # Отпечаток не обновляем: предупреждение висит, пока кандидата не разберут заново.
+        # Отпечаток не обновляется: предупреждение остаётся до повторного разбора кандидата.
         if any(issue["code"] == IssueCode.FOLDER_CHANGED for issue in candidate.parse_errors):
             return Outcome.UNCHANGED
         candidate.parse_errors.append(

@@ -53,8 +53,8 @@ def move(source: Path, destination: Path) -> None:
             оборвалось или копия не совпала с оригиналом. Оригинал при этом
             остаётся на месте, недоделанная копия убирается.
     """
-    # `rename` молча заменяет файл и пустую папку, а недоделанную копию пришлось
-    # бы убирать вместе с чужим — поэтому занятое назначение не трогаем вовсе.
+    # `rename` без предупреждения заменяет файл и пустую папку, а недоделанную копию
+    # пришлось бы удалять вместе с чужими файлами. Поэтому занятое назначение не изменяется.
     if destination.exists():
         raise FileExistsError(errno.EEXIST, "Назначение уже занято", str(destination))
     try:
@@ -121,7 +121,7 @@ def free_name(path: Path, stamp: str) -> Path:
     if not path.exists():
         return path
     stamped = path if path.name.endswith(f"({stamp})") else path.with_name(f"{path.name} ({stamp})")
-    # Два переноса в одну секунду — редкость, но имя всё равно должно быть свободным.
+    # Два переноса в одну секунду маловероятны, но имя должно быть свободным и в этом случае.
     candidate, number = stamped, 2
     while candidate.exists():
         candidate = stamped.with_name(f"{stamped.name} {number}")
