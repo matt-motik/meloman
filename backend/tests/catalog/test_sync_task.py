@@ -2,7 +2,6 @@ import errno
 from pathlib import Path
 
 import pytest
-from celery.exceptions import Retry
 from django.core.cache import cache
 from django.utils import timezone
 
@@ -16,6 +15,7 @@ from apps.intake.covers import COVER_FILE
 from tests.audio_files import make_flac
 from tests.factories import AlbumFactory, ArtistFactory, TrackFactory
 from tests.images import image_bytes
+from tests.retries import expect_retry
 
 pytestmark = pytest.mark.django_db
 
@@ -262,20 +262,19 @@ class TestErrors:
 
 
 class TestQueue:
-    def test_waits_while_the_collection_is_busy(self, album, collection, lms, mocker):
+    def test_waits_while_the_collection_is_busy(self, album, collection, lms):
         album.title = "Help"
         album.save()
-        retry = mocker.patch.object(tasks.sync_album_files, "retry", side_effect=Retry())
 
         with locks.collection_lock() as acquired:
             assert acquired
 
-            with pytest.raises(Retry):
-                tasks.sync_album_files(album.pk)
+            # Сколько бы раз задача уже ни ждала, она встаёт в очередь снова.
+            with expect_retry(tasks.sync_album_files, countdown=30):
+                tasks.sync_album_files.run(album.pk)
 
             # Чужая блокировка остаётся на месте.
             assert cache.get(locks.COLLECTION_LOCK_KEY) is not None
-        retry.assert_called_once_with(countdown=30, max_retries=None)
         assert (collection / HELP).is_dir()
         assert not JournalEntry.objects.exists()
         lms.assert_not_called()

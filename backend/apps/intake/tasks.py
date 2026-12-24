@@ -139,8 +139,11 @@ def move_rejected(candidate_id: int) -> None:
 
 # Задача ставится в очередь заново, если воркер погиб на полпути (`acks_late`
 # и `reject_on_worker_lost`): `add_candidate` умеет продолжить с бэкапа или откатиться.
+# Ждать своей очереди она может сколько угодно, поэтому `max_retries=None` стоит здесь:
+# в `self.retry` None значит «как у задачи», а у задачи по умолчанию три попытки.
 @shared_task(
     bind=True,
+    max_retries=None,
     acks_late=True,
     reject_on_worker_lost=True,
     soft_time_limit=ADDING_SOFT_LIMIT,
@@ -154,7 +157,7 @@ def add_to_collection(self: Task[[int], None], candidate_id: int) -> None:
     """
     with collection_lock() as acquired:
         if not acquired:
-            raise self.retry(countdown=ADDING_RETRY_SECONDS, max_retries=None)
+            raise self.retry(countdown=ADDING_RETRY_SECONDS)
         add_candidate(candidate_id)
 
 

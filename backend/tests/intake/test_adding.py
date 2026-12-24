@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from celery.exceptions import Retry, SoftTimeLimitExceeded
+from celery.exceptions import SoftTimeLimitExceeded
 from django.core.cache import cache
 from django.db import IntegrityError
 from django.utils import timezone
@@ -49,6 +49,7 @@ from tests.factories import (
 )
 from tests.images import image_bytes
 from tests.intake.test_analysis import DEMO_CUE, cue, flac, run
+from tests.retries import expect_retry
 
 pytestmark = pytest.mark.django_db
 
@@ -1911,19 +1912,18 @@ class TestTask:
         assert_added(candidate)
         assert cache.get(locks.COLLECTION_LOCK_KEY) is None
 
-    def test_waits_while_another_album_is_being_added(self, folders, anna, mocker):
+    def test_waits_while_another_album_is_being_added(self, folders, anna):
         put_tracks(folders, "Help!")
         candidate = adding_candidate(anna, "Help!", name="The Beatles")
-        retry = mocker.patch.object(tasks.add_to_collection, "retry", side_effect=Retry())
         with locks.collection_lock() as acquired:
             assert acquired
 
-            with pytest.raises(Retry):
-                tasks.add_to_collection(candidate.pk)
+            # Сколько бы раз задача уже ни ждала, она встаёт в очередь снова.
+            with expect_retry(tasks.add_to_collection, countdown=30):
+                tasks.add_to_collection.run(candidate.pk)
 
             # Занятая блокировка не снимается чужой задачей.
             assert cache.get(locks.COLLECTION_LOCK_KEY) is not None
-        retry.assert_called_once_with(countdown=30, max_retries=None)
         candidate.refresh_from_db()
         assert candidate.status == CandidateStatus.ADDING
         assert tree(folders.collection) == []
